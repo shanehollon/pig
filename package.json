@@ -1,0 +1,32 @@
+{
+  "name": "@shanehollon/pig",
+  "version": "0.1.0",
+  "description": "Run Pi in a reproducible Gondolin/QEMU VM",
+  "type": "module",
+  "bin": {
+    "pig": "bin/pig.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "images",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit && npm test",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "engines": {
+    "node": ">=23.6.0"
+  },
+  "dependencies": {
+    "@earendil-works/gondolin": "0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "license": "MIT"
+}

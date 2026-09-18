@@ -1,0 +1,55 @@
+export type Architecture = "aarch64" | "x86_64";
+
+export interface NetworkConfig {
+  allowedHosts: string[];
+  allowAll: boolean;
+}
+
+export interface SecretConfig {
+  env: string;
+  hosts: string[];
+}
+
+export interface MountConfig {
+  host: string;
+  guest: string;
+  readonly?: boolean;
+}
+
+export interface PigConfigFile {
+  image?: string;
+  memory?: string;
+  cpus?: number;
+  piConfigDir?: string;
+  piExcludedPaths?: string[];
+  network?: Partial<NetworkConfig>;
+  secrets?: Record<string, SecretConfig>;
+  mounts?: MountConfig[];
+}
+
+export interface PigConfig {
+  image: string;
+  memory: string;
+  cpus: number;
+  piConfigDir: string;
+  piExcludedPaths: string[];
+  network: NetworkConfig;
+  secrets: Record<string, SecretConfig>;
+  mounts: MountConfig[];
+  projectDir: string;
+  projectConfigPath?: string;
+  userConfigPath?: string;
+}
+
+export interface PigPaths {
+  home: string;
+  configFile: string;
+  piPlatformDir: string;
+  imagesDir: string;
+  checkpointsDir: string;
+  runtimeDir: string;
+  sslDir: string;
+  gradleDir: string;
+  sessionsDir: string;
+  tmpDir: string;
+}

@@ -1,0 +1,138 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  buildAssets,
+  importImageFromDirectory,
+  resolveImageSelector,
+  setImageRef,
+  type BuildConfig,
+} from "@earendil-works/gondolin";
+import { hostArchitecture, ociPlatform } from "./paths.js";
+import { run } from "./process.js";
+import type { Architecture, PigPaths } from "./types.js";
+
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function imageSourceDir(): string {
+  return path.join(REPOSITORY_ROOT, "images", "jvm");
+}
+
+function readBuildConfig(architecture: Architecture, ociImage: string): BuildConfig {
+  const filePath = path.join(imageSourceDir(), "gondolin.json");
+  const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as BuildConfig;
+  return {
+    ...parsed,
+    arch: architecture,
+    oci: {
+      image: ociImage,
+      runtime: "docker",
+      platform: ociPlatform(architecture),
+      pullPolicy: "never",
+    },
+  };
+}
+
+function sourceFingerprint(architecture: Architecture, dockerfile: string): string {
+  const hash = createHash("sha256");
+  hash.update(fs.readFileSync(dockerfile));
+  hash.update(fs.readFileSync(path.join(imageSourceDir(), "gondolin.json")));
+  hash.update(architecture);
+  return hash.digest("hex").slice(0, 12);
+}
+
+export interface ImageBuildOptions {
+  reference?: string;
+  dockerfile?: string;
+  context?: string;
+}
+
+export interface ImageBuildResult {
+  reference: string;
+  buildId: string;
+  architecture: Architecture;
+  assetDir: string;
+}
+
+export async function buildJvmImage(
+  paths: PigPaths,
+  options: ImageBuildOptions = {},
+): Promise<ImageBuildResult> {
+  const architecture = hostArchitecture();
+  const contextDir = path.resolve(
+    options.context ?? (options.dockerfile ? path.dirname(options.dockerfile) : imageSourceDir()),
+  );
+  const dockerfile = path.resolve(
+    options.dockerfile ?? (options.context ? path.join(contextDir, "Dockerfile") : path.join(imageSourceDir(), "Dockerfile")),
+  );
+  const reference = options.reference ?? "pig-jvm:latest";
+  if (!fs.existsSync(dockerfile)) throw new Error(`Dockerfile does not exist: ${dockerfile}`);
+  if (!fs.statSync(dockerfile).isFile()) throw new Error(`Dockerfile is not a file: ${dockerfile}`);
+  if (!fs.existsSync(contextDir) || !fs.statSync(contextDir).isDirectory()) {
+    throw new Error(`Docker build context is not a directory: ${contextDir}`);
+  }
+  const fingerprint = sourceFingerprint(architecture, dockerfile);
+  const ociImage = `pig-jvm-rootfs:${architecture}-${fingerprint}`;
+  fs.mkdirSync(paths.tmpDir, { recursive: true });
+  fs.mkdirSync(paths.imagesDir, { recursive: true });
+  const buildDir = fs.mkdtempSync(path.join(paths.tmpDir, "image-build-"));
+  const assetsDir = path.join(buildDir, "assets");
+  fs.mkdirSync(assetsDir, { recursive: true });
+
+  try {
+    process.stderr.write(`[pig] Building OCI rootfs ${ociImage}\n`);
+    await run("docker", [
+      "build",
+      "--platform",
+      ociPlatform(architecture),
+      "--tag",
+      ociImage,
+      "--file",
+      dockerfile,
+      contextDir,
+    ]);
+
+    process.stderr.write("[pig] Building Gondolin guest assets\n");
+    await buildAssets(readBuildConfig(architecture, ociImage), {
+      outputDir: assetsDir,
+      configDir: imageSourceDir(),
+      verbose: true,
+    });
+
+    const imported = importImageFromDirectory(assetsDir);
+    setImageRef(reference, imported.buildId, architecture);
+
+    const metadataDir = path.join(paths.home, "metadata");
+    fs.mkdirSync(metadataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(metadataDir, `image-${architecture}.json`),
+      `${JSON.stringify({
+        reference,
+        buildId: imported.buildId,
+        architecture,
+        sourceFingerprint: fingerprint,
+        dockerfile,
+        context: contextDir,
+        createdAt: new Date().toISOString(),
+      }, null, 2)}\n`,
+    );
+
+    return {
+      reference,
+      buildId: imported.buildId,
+      architecture,
+      assetDir: imported.assetDir,
+    };
+  } finally {
+    fs.rmSync(buildDir, { recursive: true, force: true });
+  }
+}
+
+export function resolvePigImage(reference: string): ReturnType<typeof resolveImageSelector> | undefined {
+  try {
+    return resolveImageSelector(reference, hostArchitecture());
+  } catch {
+    return undefined;
+  }
+}

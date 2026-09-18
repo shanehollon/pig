@@ -1,0 +1,206 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  createHttpHooks,
+  createShadowPathPredicate,
+  RealFSProvider,
+  ReadonlyProvider,
+  ShadowProvider,
+  VM,
+  type DebugComponent,
+  type SecretDefinition,
+  type VirtualProvider,
+} from "@earendil-works/gondolin";
+import { resolvePigImage } from "./image.js";
+import { expandHome } from "./paths.js";
+import { ensureState } from "./state.js";
+import type { PigConfig, PigPaths } from "./types.js";
+
+export interface RuntimeOverrides {
+  memory?: string;
+  cpus?: number;
+  image?: string;
+  debug?: boolean;
+}
+
+function quote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+function debugLogger(enabled: boolean): ((component: DebugComponent, message: string) => void) | null {
+  if (!enabled) return null;
+  return (component, message) => process.stderr.write(`[gondolin:${component}] ${message}\n`);
+}
+
+function buildSecrets(config: PigConfig): Record<string, SecretDefinition> {
+  const secrets: Record<string, SecretDefinition> = {};
+  for (const [guestName, secret] of Object.entries(config.secrets)) {
+    const value = process.env[secret.env];
+    if (value !== undefined) secrets[guestName] = { value, hosts: secret.hosts };
+  }
+  return secrets;
+}
+
+function createProvider(hostPath: string, readonly: boolean): VirtualProvider {
+  const provider = new RealFSProvider(path.resolve(expandHome(hostPath)));
+  return readonly ? new ReadonlyProvider(provider) : provider;
+}
+
+function buildMounts(config: PigConfig, paths: PigPaths): Record<string, VirtualProvider> {
+  const sharedPiAgent = new ShadowProvider(new RealFSProvider(config.piConfigDir), {
+    shouldShadow: createShadowPathPredicate(config.piExcludedPaths),
+  });
+  const mounts: Record<string, VirtualProvider> = {
+    "/workspace": new RealFSProvider(config.projectDir),
+    "/opt/pig/pi-agent": sharedPiAgent,
+    "/opt/pig/pi-agent/bin": new RealFSProvider(path.join(paths.piPlatformDir, "bin")),
+    "/opt/pig/pi-agent/tmp": new RealFSProvider(path.join(paths.piPlatformDir, "tmp")),
+    "/opt/pig/pi-agent/sessions": new RealFSProvider(paths.sessionsDir),
+    "/pig/gradle": new RealFSProvider(paths.gradleDir),
+    "/pig/sessions": new RealFSProvider(paths.sessionsDir),
+  };
+  const globalSkills = path.join(os.homedir(), ".agents", "skills");
+  if (fs.existsSync(globalSkills)) {
+    mounts["/root/.agents/skills"] = new ReadonlyProvider(new RealFSProvider(globalSkills));
+  }
+  for (const mount of config.mounts) {
+    const hostPath = path.resolve(expandHome(mount.host));
+    if (!fs.existsSync(hostPath)) throw new Error(`Configured mount does not exist: ${hostPath}`);
+    mounts[mount.guest] = createProvider(hostPath, mount.readonly ?? false);
+  }
+  return mounts;
+}
+
+async function trustMitmCertificate(vm: VM): Promise<void> {
+  const script = [
+    "set -eu",
+    "for java_home in /opt/java/openjdk /usr/lib/jvm/temurin-25-jdk; do",
+    "  if [ ! -x \"$java_home/bin/keytool\" ] || [ ! -f \"$java_home/lib/security/cacerts\" ]; then continue; fi",
+    "  \"$java_home/bin/keytool\" -importcert -noprompt -alias gondolin-mitm \\",
+    "    -file /etc/gondolin/mitm/ca.crt \\",
+    "    -keystore \"$java_home/lib/security/cacerts\" -storepass changeit >/dev/null",
+    "done",
+  ].join("\n");
+  const result = await vm.exec(["/bin/sh", "-c", script]);
+  if (!result.ok) throw new Error(`Failed to configure Java TLS trust: ${result.stderr.trim()}`);
+}
+
+async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOverrides): Promise<VM> {
+  const image = overrides.image ?? config.image;
+  if (!resolvePigImage(image)) {
+    throw new Error(`Image ${image} is not built for this machine. Run: pig image build`);
+  }
+
+  const { httpHooks, env: secretEnv } = createHttpHooks({
+    ...(config.network.allowAll ? {} : { allowedHosts: config.network.allowedHosts }),
+    secrets: buildSecrets(config),
+  });
+
+  return VM.create({
+    sandbox: {
+      imagePath: image,
+      console: "none",
+      mitmCertDir: paths.sslDir,
+    },
+    memory: overrides.memory ?? config.memory,
+    cpus: overrides.cpus ?? config.cpus,
+    httpHooks,
+    env: {
+      ...secretEnv,
+      HOME: "/root",
+      PATH: "/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      JAVA_HOME: "/opt/java/openjdk",
+      JAVA_25_HOME: "/usr/lib/jvm/temurin-25-jdk",
+      LANG: "C.UTF-8",
+      PI_CODING_AGENT_DIR: "/opt/pig/pi-agent",
+      PI_CODING_AGENT_SESSION_DIR: "/pig/sessions",
+      GRADLE_USER_HOME: "/pig/gradle",
+      PIG_VM: "1",
+    },
+    vfs: { mounts: buildMounts(config, paths) },
+    sessionLabel: `pig ${path.basename(config.projectDir)}`,
+    startTimeoutMs: 0,
+    debugLog: debugLogger(overrides.debug ?? false),
+  });
+}
+
+async function withVm<T>(
+  config: PigConfig,
+  paths: PigPaths,
+  overrides: RuntimeOverrides,
+  action: (vm: VM) => Promise<T>,
+): Promise<T> {
+  ensureState(paths, config);
+  const vm = await createVm(config, paths, overrides);
+  let closing = false;
+  const close = async () => {
+    if (closing) return;
+    closing = true;
+    await vm.close().catch(() => undefined);
+  };
+  const onInterrupt = () => void close().finally(() => process.exit(130));
+  const onTerminate = () => void close().finally(() => process.exit(143));
+  process.once("SIGINT", onInterrupt);
+  process.once("SIGTERM", onTerminate);
+  try {
+    await trustMitmCertificate(vm);
+    return await action(vm);
+  } finally {
+    await close();
+    process.off("SIGINT", onInterrupt);
+    process.off("SIGTERM", onTerminate);
+  }
+}
+
+export async function runPi(
+  config: PigConfig,
+  paths: PigPaths,
+  piArgs: string[],
+  overrides: RuntimeOverrides,
+): Promise<number> {
+  return withVm(config, paths, overrides, async (vm) => {
+    const command = [
+      "cd /workspace",
+      `exec /usr/local/bin/pi --session-dir /pig/sessions ${piArgs.map(quote).join(" ")}`,
+    ].join(" && ");
+    const proc = vm.shell({
+      command: ["/bin/sh", "-c", command],
+      env: { TERM: process.env.TERM ?? "xterm-256color" },
+      attach: true,
+    });
+    return (await proc).exitCode;
+  });
+}
+
+export async function runShell(
+  config: PigConfig,
+  paths: PigPaths,
+  overrides: RuntimeOverrides,
+): Promise<number> {
+  return withVm(config, paths, overrides, async (vm) => {
+    const proc = vm.shell({
+      command: ["/bin/bash", "-lc", "cd /workspace && exec /bin/bash"],
+      env: { TERM: process.env.TERM ?? "xterm-256color" },
+      attach: true,
+    });
+    return (await proc).exitCode;
+  });
+}
+
+export async function runCommand(
+  config: PigConfig,
+  paths: PigPaths,
+  command: string[],
+  overrides: RuntimeOverrides,
+): Promise<number> {
+  return withVm(config, paths, overrides, async (vm) => {
+    const proc = vm.exec(command, {
+      cwd: "/workspace",
+      env: { TERM: process.env.TERM ?? "xterm-256color" },
+      stdout: process.stdout,
+      stderr: process.stderr,
+    });
+    return (await proc).exitCode;
+  });
+}

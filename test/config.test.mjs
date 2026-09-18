@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { DEFAULT_ALLOWED_HOSTS, findProjectConfig, loadConfig } from "../dist/config.js";
+import { projectId, resolvePaths } from "../dist/paths.js";
+
+function temporaryDirectory() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "pig-test-"));
+}
+
+test("all state paths are rooted beneath PIG_HOME", () => {
+  const root = temporaryDirectory();
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = path.join(root, "state");
+  try {
+    const paths = resolvePaths(path.join(root, "project"));
+    for (const value of Object.values(paths)) {
+      assert.equal(value === paths.home || value.startsWith(`${paths.home}${path.sep}`), true, value);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("fresh PIG_HOME does not need to exist while paths are resolved", () => {
+  const root = temporaryDirectory();
+  const home = path.join(root, "missing", ".pig");
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = home;
+  try {
+    const paths = resolvePaths(root);
+    assert.equal(paths.tmpDir, path.join(home, "tmp"));
+    assert.equal(fs.existsSync(home), false);
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("project id is stable and distinguishes paths", () => {
+  assert.equal(projectId("/work/sample-app"), projectId("/work/sample-app"));
+  assert.notEqual(projectId("/work/sample-app"), projectId("/other/sample-app"));
+  assert.match(projectId("/work/sample-app"), /^sample-app-[a-f0-9]{12}$/);
+});
+
+test("findProjectConfig searches parent directories", () => {
+  const root = temporaryDirectory();
+  const nested = path.join(root, "one", "two");
+  fs.mkdirSync(nested, { recursive: true });
+  const configPath = path.join(root, ".pig.json");
+  fs.writeFileSync(configPath, "{}\n");
+  try {
+    assert.equal(findProjectConfig(nested), configPath);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("user and project configuration merge with network defaults", () => {
+  const root = temporaryDirectory();
+  const state = path.join(root, "state");
+  const project = path.join(root, "project");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ memory: "2G", network: { allowedHosts: ["user.example"] } }));
+  fs.writeFileSync(path.join(project, ".pig.json"), JSON.stringify({
+    cpus: 3,
+    network: { allowedHosts: ["project.example"] },
+    piExcludedPaths: ["extensions/host-only"],
+  }));
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = state;
+  try {
+    const config = loadConfig(project);
+    assert.equal(config.memory, "2G");
+    assert.equal(config.cpus, 3);
+    assert.equal(config.network.allowedHosts.includes(DEFAULT_ALLOWED_HOSTS[0]), true);
+    assert.equal(config.network.allowedHosts.includes("user.example"), true);
+    assert.equal(config.network.allowedHosts.includes("project.example"), true);
+    assert.deepEqual(config.piExcludedPaths, ["extensions/gondolin", "extensions/host-only"]);
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Pi exclusions cannot escape the shared agent directory", () => {
+  const root = temporaryDirectory();
+  const state = path.join(root, "state");
+  const project = path.join(root, "project");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, ".pig.json"), JSON.stringify({ piExcludedPaths: ["../outside"] }));
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = state;
+  try {
+    assert.throws(() => loadConfig(project), /must be relative to the agent directory/);
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
