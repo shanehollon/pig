@@ -144,6 +144,12 @@ Example `.pig.json`:
   "network": {
     "allowedHosts": ["artifacts.example.com"]
   },
+  "secrets": {
+    "ARTIFACT_TOKEN": {
+      "env": "ARTIFACT_TOKEN",
+      "hosts": ["artifacts.example.com"]
+    }
+  },
   "mounts": [
     {
       "host": "~/reference-data",
@@ -153,6 +159,18 @@ Example `.pig.json`:
   ]
 }
 ```
+
+Set the referenced variable on the host before starting pig:
+
+```sh
+export ARTIFACT_TOKEN="..."
+pig
+```
+
+The `secrets` object key is the environment variable exposed in the guest, and
+`env` names the source variable on the host. The guest receives a placeholder,
+not the real value. Gondolin substitutes the secret only in outbound HTTP
+requests to the listed hosts. Those hosts must also appear in `allowedHosts`.
 
 HTTP egress is restricted to configured hosts. Gondolin's generated CA is added
 to both guest JDK truststores so Gradle and Maven work through the filtered TLS
