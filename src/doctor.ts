@@ -49,7 +49,12 @@ export function doctor(config: PigConfig, paths: PigPaths): number {
   for (const check of checks) {
     console.log(`${check.ok ? "ok" : check.required ? "FAIL" : "warn"}  ${check.label.padEnd(12)} ${check.detail}`);
   }
-  if (!mke2fs) console.log("\nInstall the image builder prerequisite with: brew install e2fsprogs");
+  if (!mke2fs) {
+    const install = process.platform === "darwin"
+      ? "brew install e2fsprogs"
+      : "sudo apt install e2fsprogs";
+    console.log(`\nInstall the image builder prerequisite with: ${install}`);
+  }
   if (!image) console.log("Build the JVM image with: pig image build");
   return checks.some((check) => check.required && !check.ok) ? 1 : 0;
 }

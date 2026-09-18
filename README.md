@@ -4,36 +4,68 @@
 project is mounted read-write at `/workspace`; the rest of the guest is isolated.
 
 The default image is aimed at Java and Kotlin development. It contains JDK 17,
-JDK 25, Node.js 24, Pi, and common build tools. It does not install any Pi
-extensions or skills.
+JDK 25, Node.js 24, Pi, and common build tools.
+
+> [!IMPORTANT]
+> At runtime, pig mounts your existing Pi settings, authentication, extensions,
+> packages, and global skills. Your normal Pi environment is available without
+> baking it into the image. See [Pi configuration](#pi-configuration).
 
 ## First-time setup
 
 Requirements:
 
-- macOS on Apple Silicon or Intel
+- macOS or Linux on `arm64` or `x86_64`
 - Node.js 23.6 or newer
-- Docker or OrbStack, running while the image is built
+- Docker, or OrbStack on macOS, running while the image is built
 - QEMU, `lz4`, and `e2fsprogs`
 
-1. Clone the repository and install the host dependencies:
+Pig is tested end to end on Apple Silicon macOS. Its Linux paths use Gondolin's
+supported QEMU backend, but have not yet been exercised by this project's test
+environment.
+
+1. Clone the repository:
 
    ```sh
    git clone https://github.com/shanehollon/pig.git
    cd pig
+   ```
+
+2. Install the VM host tools.
+
+   macOS:
+
+   ```sh
    brew install qemu lz4 e2fsprogs
+   ```
+
+   Debian or Ubuntu on ARM64:
+
+   ```sh
+   sudo apt install qemu-system-arm qemu-utils lz4 e2fsprogs
+   ```
+
+   Debian or Ubuntu on x86_64:
+
+   ```sh
+   sudo apt install qemu-system-x86 qemu-utils lz4 e2fsprogs
+   ```
+
+3. Install and link pig:
+
+   ```sh
    npm ci
    npm run build
    npm link
    ```
 
-2. Check the host setup:
+4. Check the host setup:
 
    ```sh
    pig doctor
    ```
 
-3. Build the default VM image:
+5. Build the default VM image:
 
    ```sh
    pig image build
@@ -42,7 +74,7 @@ Requirements:
    Docker is only needed to build or rebuild an image. Normal `pig` runs use
    QEMU and do not require Docker.
 
-4. Start Pi from any project:
+6. Start Pi from any project:
 
    ```sh
    cd ~/projects/my-app
@@ -77,11 +109,11 @@ permanently reserved while `pig` is stopped.
 
 ## Pi configuration
 
-Your existing `~/.pi/agent` directory is mounted read-write in the VM. Local Pi
-settings, authentication, extensions, and installed packages are therefore
-available to `pig` immediately. Global skills under `~/.agents/skills` are
-mounted read-only. Active pig sessions are stored separately under
-`~/.pig/sessions`.
+**Your existing Pi environment is reused automatically.** The `~/.pi/agent`
+directory is mounted read-write in the VM, so local settings, authentication,
+extensions, and installed packages are immediately available to `pig`. Global
+skills under `~/.agents/skills` are mounted read-only. Active pig sessions are
+stored separately under `~/.pig/sessions`.
 
 The host-only `extensions/gondolin` extension is hidden inside the VM to avoid
 recursively starting another VM. Hide additional host-only paths with
@@ -94,8 +126,8 @@ recursively starting another VM. Hide additional host-only paths with
 ```
 
 Entries are relative to `~/.pi/agent`. Exclusion only affects the guest; it does
-not alter the host files. Shared packages containing native macOS Node modules
-may not run in Linux and require a separate Linux-compatible installation.
+not alter the host files. On macOS hosts, shared packages containing native Node
+modules may not run in the Linux guest and require a Linux-compatible build.
 
 ## Project configuration
 
