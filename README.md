@@ -107,6 +107,11 @@ pig run --memory 4G --cpus 6 -- --continue
 The defaults are 3 GiB of RAM and four vCPUs. These are VM limits, not resources
 permanently reserved while `pig` is stopped.
 
+Host-backed mounts are presented as owned by the VM's root user. This keeps
+guest process ownership consistent with `/workspace` and allows JVM tools that
+use the local Attach API, including Mockito's inline mock maker, to attach
+without project-specific JVM agent configuration.
+
 ## Pi configuration
 
 **Your existing Pi environment is reused automatically.** The `~/.pi/agent`

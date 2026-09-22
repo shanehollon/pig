@@ -15,6 +15,7 @@ import {
 import { loadHostEnvironment } from "./environment.js";
 import { resolvePigImage } from "./image.js";
 import { expandHome } from "./paths.js";
+import { rootOwnedProvider } from "./provider.js";
 import { ensureState } from "./state.js";
 import type { PigConfig, PigPaths } from "./types.js";
 
@@ -44,26 +45,26 @@ function buildSecrets(config: PigConfig, environment: NodeJS.ProcessEnv): Record
 }
 
 function createProvider(hostPath: string, readonly: boolean): VirtualProvider {
-  const provider = new RealFSProvider(path.resolve(expandHome(hostPath)));
+  const provider = rootOwnedProvider(new RealFSProvider(path.resolve(expandHome(hostPath))));
   return readonly ? new ReadonlyProvider(provider) : provider;
 }
 
 function buildMounts(config: PigConfig, paths: PigPaths): Record<string, VirtualProvider> {
-  const sharedPiAgent = new ShadowProvider(new RealFSProvider(config.piConfigDir), {
+  const sharedPiAgent = new ShadowProvider(rootOwnedProvider(new RealFSProvider(config.piConfigDir)), {
     shouldShadow: createShadowPathPredicate(config.piExcludedPaths),
   });
   const mounts: Record<string, VirtualProvider> = {
-    "/workspace": new RealFSProvider(config.projectDir),
+    "/workspace": rootOwnedProvider(new RealFSProvider(config.projectDir)),
     "/opt/pig/pi-agent": sharedPiAgent,
-    "/opt/pig/pi-agent/bin": new RealFSProvider(path.join(paths.piPlatformDir, "bin")),
-    "/opt/pig/pi-agent/tmp": new RealFSProvider(path.join(paths.piPlatformDir, "tmp")),
-    "/opt/pig/pi-agent/sessions": new RealFSProvider(paths.sessionsDir),
-    "/pig/gradle": new RealFSProvider(paths.gradleDir),
-    "/pig/sessions": new RealFSProvider(paths.sessionsDir),
+    "/opt/pig/pi-agent/bin": rootOwnedProvider(new RealFSProvider(path.join(paths.piPlatformDir, "bin"))),
+    "/opt/pig/pi-agent/tmp": rootOwnedProvider(new RealFSProvider(path.join(paths.piPlatformDir, "tmp"))),
+    "/opt/pig/pi-agent/sessions": rootOwnedProvider(new RealFSProvider(paths.sessionsDir)),
+    "/pig/gradle": rootOwnedProvider(new RealFSProvider(paths.gradleDir)),
+    "/pig/sessions": rootOwnedProvider(new RealFSProvider(paths.sessionsDir)),
   };
   const globalSkills = path.join(os.homedir(), ".agents", "skills");
   if (fs.existsSync(globalSkills)) {
-    mounts["/root/.agents/skills"] = new ReadonlyProvider(new RealFSProvider(globalSkills));
+    mounts["/root/.agents/skills"] = new ReadonlyProvider(rootOwnedProvider(new RealFSProvider(globalSkills)));
   }
   for (const mount of config.mounts) {
     const hostPath = path.resolve(expandHome(mount.host));
