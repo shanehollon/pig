@@ -160,6 +160,21 @@ Example `.pig.json`:
 }
 ```
 
+Private, loopback, and link-local destinations are blocked even when their
+hostname appears in `allowedHosts`. To permit an internal service, add it to
+`allowedInternalHosts` in the user configuration at `~/.pig/config.json`:
+
+```json
+{
+  "network": {
+    "allowedHosts": ["nexus.example.com"],
+    "allowedInternalHosts": ["nexus.example.com"]
+  }
+}
+```
+
+For safety, project `.pig.json` files cannot set `allowedInternalHosts`.
+
 To populate host variables without exporting them in every shell, set
 `"envScript": "~/.pig/env.sh"` in `~/.pig/config.json`. Pig sources this script
 on the host before it resolves `secrets`; exported values stay out of the VM and

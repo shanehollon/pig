@@ -2,6 +2,7 @@ export type Architecture = "aarch64" | "x86_64";
 
 export interface NetworkConfig {
   allowedHosts: string[];
+  allowedInternalHosts: string[];
   allowAll: boolean;
 }
 

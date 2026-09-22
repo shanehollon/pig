@@ -55,6 +55,9 @@ function mergeNetwork(base: NetworkConfig, value?: Partial<NetworkConfig>): Netw
     allowedHosts: value.allowedHosts
       ? mergeUnique(base.allowedHosts, value.allowedHosts)
       : base.allowedHosts,
+    allowedInternalHosts: value.allowedInternalHosts
+      ? mergeUnique(base.allowedInternalHosts, value.allowedInternalHosts)
+      : base.allowedInternalHosts,
   };
 }
 
@@ -103,6 +106,7 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
     network: {
       allowAll: false,
       allowedHosts: [...DEFAULT_ALLOWED_HOSTS],
+      allowedInternalHosts: [],
     },
     secrets: { ...DEFAULT_SECRETS },
     mounts: [],
@@ -113,6 +117,9 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
     const projectConfig = readConfigFile(projectConfigPath);
     if (projectConfig?.envScript !== undefined) {
       throw new Error(`envScript may only be set in the user configuration: ${userConfigPath}`);
+    }
+    if (projectConfig?.network?.allowedInternalHosts !== undefined) {
+      throw new Error(`network.allowedInternalHosts may only be set in the user configuration: ${userConfigPath}`);
     }
     config = applyConfig(config, projectConfig, projectConfigPath);
   }

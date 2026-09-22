@@ -96,6 +96,7 @@ async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOv
   const hostEnvironment = loadHostEnvironment(config);
   const { httpHooks, env: secretEnv } = createHttpHooks({
     ...(config.network.allowAll ? {} : { allowedHosts: config.network.allowedHosts }),
+    allowedInternalHosts: config.network.allowedInternalHosts,
     secrets: buildSecrets(config, hostEnvironment),
   });
 

@@ -67,7 +67,13 @@ test("user and project configuration merge with network defaults", () => {
   const project = path.join(root, "project");
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(project, { recursive: true });
-  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ memory: "2G", network: { allowedHosts: ["user.example"] } }));
+  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({
+    memory: "2G",
+    network: {
+      allowedHosts: ["user.example"],
+      allowedInternalHosts: ["internal.example"],
+    },
+  }));
   fs.writeFileSync(path.join(project, ".pig.json"), JSON.stringify({
     cpus: 3,
     network: { allowedHosts: ["project.example"] },
@@ -82,6 +88,7 @@ test("user and project configuration merge with network defaults", () => {
     assert.equal(config.network.allowedHosts.includes(DEFAULT_ALLOWED_HOSTS[0]), true);
     assert.equal(config.network.allowedHosts.includes("user.example"), true);
     assert.equal(config.network.allowedHosts.includes("project.example"), true);
+    assert.deepEqual(config.network.allowedInternalHosts, ["internal.example"]);
     assert.deepEqual(config.piExcludedPaths, ["extensions/gondolin", "extensions/host-only"]);
   } finally {
     if (previous === undefined) delete process.env.PIG_HOME;
@@ -119,6 +126,29 @@ test("project configuration cannot execute a host environment script", () => {
   process.env.PIG_HOME = state;
   try {
     assert.throws(() => loadConfig(project), /envScript may only be set in the user configuration/);
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("project configuration cannot allow access to internal hosts", () => {
+  const root = temporaryDirectory();
+  const state = path.join(root, "state");
+  const project = path.join(root, "project");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, ".pig.json"), JSON.stringify({
+    network: { allowedInternalHosts: ["internal.example"] },
+  }));
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = state;
+  try {
+    assert.throws(
+      () => loadConfig(project),
+      /network\.allowedInternalHosts may only be set in the user configuration/,
+    );
   } finally {
     if (previous === undefined) delete process.env.PIG_HOME;
     else process.env.PIG_HOME = previous;
