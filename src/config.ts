@@ -65,9 +65,14 @@ function mergeMounts(base: MountConfig[], value?: MountConfig[]): MountConfig[] 
   return [...byGuest.values()];
 }
 
-function applyConfig(base: PigConfig, value: PigConfigFile | undefined): PigConfig {
+function resolveConfigPath(value: string, configPath: string): string {
+  const expanded = expandHome(value);
+  return path.resolve(path.isAbsolute(expanded) ? expanded : path.join(path.dirname(configPath), expanded));
+}
+
+function applyConfig(base: PigConfig, value: PigConfigFile | undefined, configPath: string): PigConfig {
   if (!value) return base;
-  return {
+  const merged: PigConfig = {
     ...base,
     image: value.image ?? base.image,
     memory: value.memory ?? base.memory,
@@ -80,6 +85,8 @@ function applyConfig(base: PigConfig, value: PigConfigFile | undefined): PigConf
     secrets: { ...base.secrets, ...value.secrets },
     mounts: mergeMounts(base.mounts, value.mounts),
   };
+  if (value.envScript !== undefined) merged.envScript = resolveConfigPath(value.envScript, configPath);
+  return merged;
 }
 
 export function loadConfig(projectDir = process.cwd()): PigConfig {
@@ -101,8 +108,14 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
     mounts: [],
     projectDir: resolvedProjectDir,
   };
-  config = applyConfig(config, readConfigFile(userConfigPath));
-  config = applyConfig(config, projectConfigPath ? readConfigFile(projectConfigPath) : undefined);
+  config = applyConfig(config, readConfigFile(userConfigPath), userConfigPath);
+  if (projectConfigPath) {
+    const projectConfig = readConfigFile(projectConfigPath);
+    if (projectConfig?.envScript !== undefined) {
+      throw new Error(`envScript may only be set in the user configuration: ${userConfigPath}`);
+    }
+    config = applyConfig(config, projectConfig, projectConfigPath);
+  }
   if (fs.existsSync(userConfigPath)) config.userConfigPath = userConfigPath;
   if (projectConfigPath) config.projectConfigPath = projectConfigPath;
   validateConfig(config);

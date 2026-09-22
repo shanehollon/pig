@@ -12,6 +12,7 @@ import {
   type SecretDefinition,
   type VirtualProvider,
 } from "@earendil-works/gondolin";
+import { loadHostEnvironment } from "./environment.js";
 import { resolvePigImage } from "./image.js";
 import { expandHome } from "./paths.js";
 import { ensureState } from "./state.js";
@@ -33,10 +34,10 @@ function debugLogger(enabled: boolean): ((component: DebugComponent, message: st
   return (component, message) => process.stderr.write(`[gondolin:${component}] ${message}\n`);
 }
 
-function buildSecrets(config: PigConfig): Record<string, SecretDefinition> {
+function buildSecrets(config: PigConfig, environment: NodeJS.ProcessEnv): Record<string, SecretDefinition> {
   const secrets: Record<string, SecretDefinition> = {};
   for (const [guestName, secret] of Object.entries(config.secrets)) {
-    const value = process.env[secret.env];
+    const value = environment[secret.env];
     if (value !== undefined) secrets[guestName] = { value, hosts: secret.hosts };
   }
   return secrets;
@@ -92,9 +93,10 @@ async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOv
     throw new Error(`Image ${image} is not built for this machine. Run: pig image build`);
   }
 
+  const hostEnvironment = loadHostEnvironment(config);
   const { httpHooks, env: secretEnv } = createHttpHooks({
     ...(config.network.allowAll ? {} : { allowedHosts: config.network.allowedHosts }),
-    secrets: buildSecrets(config),
+    secrets: buildSecrets(config, hostEnvironment),
   });
 
   return VM.create({

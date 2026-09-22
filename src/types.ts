@@ -20,6 +20,7 @@ export interface PigConfigFile {
   image?: string;
   memory?: string;
   cpus?: number;
+  envScript?: string;
   piConfigDir?: string;
   piExcludedPaths?: string[];
   network?: Partial<NetworkConfig>;
@@ -31,6 +32,7 @@ export interface PigConfig {
   image: string;
   memory: string;
   cpus: number;
+  envScript?: string;
   piConfigDir: string;
   piExcludedPaths: string[];
   network: NetworkConfig;

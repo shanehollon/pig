@@ -160,7 +160,20 @@ Example `.pig.json`:
 }
 ```
 
-Set the referenced variable on the host before starting pig:
+To populate host variables without exporting them in every shell, set
+`"envScript": "~/.pig/env.sh"` in `~/.pig/config.json`. Pig sources this script
+on the host before it resolves `secrets`; exported values stay out of the VM and
+are exposed only through Gondolin placeholders. For safety, `envScript` is not
+allowed in project `.pig.json` files, and the script must be owned by you and
+not writable by other users.
+
+```sh
+# ~/.pig/env.sh
+export ARTIFACT_TOKEN="..." # or load it from a local credential source
+```
+
+Without an `envScript`, set the referenced variable on the host before starting
+pig:
 
 ```sh
 export ARTIFACT_TOKEN="..."

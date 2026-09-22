@@ -90,6 +90,42 @@ test("user and project configuration merge with network defaults", () => {
   }
 });
 
+test("environment script paths resolve relative to the declaring config", () => {
+  const root = temporaryDirectory();
+  const state = path.join(root, "state");
+  const project = path.join(root, "project");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ envScript: "env.sh" }));
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = state;
+  try {
+    assert.equal(loadConfig(project).envScript, path.join(state, "env.sh"));
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("project configuration cannot execute a host environment script", () => {
+  const root = temporaryDirectory();
+  const state = path.join(root, "state");
+  const project = path.join(root, "project");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, ".pig.json"), JSON.stringify({ envScript: "env.sh" }));
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = state;
+  try {
+    assert.throws(() => loadConfig(project), /envScript may only be set in the user configuration/);
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Pi exclusions cannot escape the shared agent directory", () => {
   const root = temporaryDirectory();
   const state = path.join(root, "state");

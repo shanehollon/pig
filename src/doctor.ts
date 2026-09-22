@@ -66,6 +66,7 @@ export function printStatus(config: PigConfig, paths: PigPaths): void {
     project: config.projectDir,
     projectConfig: config.projectConfigPath ?? null,
     userConfig: config.userConfigPath ?? null,
+    envScript: config.envScript ?? null,
     image: image ? {
       reference: config.image,
       buildId: image.buildId ?? null,
