@@ -6,6 +6,10 @@ export interface NetworkConfig {
   allowAll: boolean;
 }
 
+export interface TcpConfig {
+  hosts: Record<string, string>;
+}
+
 export interface SecretConfig {
   env: string;
   hosts: string[];
@@ -25,6 +29,7 @@ export interface PigConfigFile {
   piConfigDir?: string;
   piExcludedPaths?: string[];
   network?: Partial<NetworkConfig>;
+  tcp?: Partial<TcpConfig>;
   secrets?: Record<string, SecretConfig>;
   mounts?: MountConfig[];
 }
@@ -37,6 +42,7 @@ export interface PigConfig {
   piConfigDir: string;
   piExcludedPaths: string[];
   network: NetworkConfig;
+  tcp: TcpConfig;
   secrets: Record<string, SecretConfig>;
   mounts: MountConfig[];
   projectDir: string;

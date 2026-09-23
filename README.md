@@ -180,6 +180,45 @@ hostname appears in `allowedHosts`. To permit an internal service, add it to
 
 For safety, project `.pig.json` files cannot set `allowedInternalHosts`.
 
+### Host TCP services
+
+Pig can give the VM narrowly scoped access to TCP services published on the
+host, such as Redis or PostgreSQL containers. Configure mappings in the user
+configuration at `~/.pig/config.json`:
+
+```json
+{
+  "tcp": {
+    "hosts": {
+      "redis.pig.internal:6379": "127.0.0.1:6379",
+      "postgres.pig.internal:5432": "127.0.0.1:5432"
+    }
+  }
+}
+```
+
+The mapping key is the hostname and optional port used inside the VM. The value
+is the host-side destination and must include a port. With the example above,
+configure tests running in Pig to connect to `redis.pig.internal:6379` and
+`postgres.pig.internal:5432`.
+
+Containers must publish those ports to the host. Binding them to host loopback
+keeps them private to the machine:
+
+```yaml
+services:
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+```
+
+TCP mappings bypass Pig's HTTP allowlist for exactly the configured endpoint,
+so they can only be declared in the user configuration. Project `.pig.json`
+files cannot add or change them.
+
 To populate host variables without exporting them in every shell, set
 `"envScript": "~/.pig/env.sh"` in `~/.pig/config.json`. Pig sources this script
 on the host before it resolves `secrets`; exported values stay out of the VM and

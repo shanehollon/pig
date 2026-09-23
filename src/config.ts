@@ -2,7 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expandHome, resolvePaths } from "./paths.js";
-import type { MountConfig, NetworkConfig, PigConfig, PigConfigFile, SecretConfig } from "./types.js";
+import type {
+  MountConfig,
+  NetworkConfig,
+  PigConfig,
+  PigConfigFile,
+  SecretConfig,
+  TcpConfig,
+} from "./types.js";
 
 export const DEFAULT_ALLOWED_HOSTS = [
   "api.openai.com",
@@ -68,6 +75,11 @@ function mergeMounts(base: MountConfig[], value?: MountConfig[]): MountConfig[] 
   return [...byGuest.values()];
 }
 
+function mergeTcp(base: TcpConfig, value?: Partial<TcpConfig>): TcpConfig {
+  if (!value?.hosts) return base;
+  return { hosts: { ...base.hosts, ...value.hosts } };
+}
+
 function resolveConfigPath(value: string, configPath: string): string {
   const expanded = expandHome(value);
   return path.resolve(path.isAbsolute(expanded) ? expanded : path.join(path.dirname(configPath), expanded));
@@ -85,6 +97,7 @@ function applyConfig(base: PigConfig, value: PigConfigFile | undefined, configPa
       ? mergeUnique(base.piExcludedPaths, value.piExcludedPaths)
       : base.piExcludedPaths,
     network: mergeNetwork(base.network, value.network),
+    tcp: mergeTcp(base.tcp, value.tcp),
     secrets: { ...base.secrets, ...value.secrets },
     mounts: mergeMounts(base.mounts, value.mounts),
   };
@@ -108,6 +121,7 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
       allowedHosts: [...DEFAULT_ALLOWED_HOSTS],
       allowedInternalHosts: [],
     },
+    tcp: { hosts: {} },
     secrets: { ...DEFAULT_SECRETS },
     mounts: [],
     projectDir: resolvedProjectDir,
@@ -120,6 +134,9 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
     }
     if (projectConfig?.network?.allowedInternalHosts !== undefined) {
       throw new Error(`network.allowedInternalHosts may only be set in the user configuration: ${userConfigPath}`);
+    }
+    if (projectConfig?.tcp !== undefined) {
+      throw new Error(`tcp may only be set in the user configuration: ${userConfigPath}`);
     }
     config = applyConfig(config, projectConfig, projectConfigPath);
   }
@@ -144,6 +161,11 @@ function validateConfig(config: PigConfig): void {
   for (const excludedPath of config.piExcludedPaths) {
     if (path.posix.isAbsolute(excludedPath) || excludedPath.split("/").includes("..")) {
       throw new Error(`Pi excluded path must be relative to the agent directory: ${excludedPath}`);
+    }
+  }
+  for (const [guest, host] of Object.entries(config.tcp.hosts)) {
+    if (guest.trim().length === 0 || host.trim().length === 0) {
+      throw new Error("tcp.hosts entries must map a non-empty guest host to a non-empty host target");
     }
   }
 }

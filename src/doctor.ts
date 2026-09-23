@@ -83,5 +83,6 @@ export function printStatus(config: PigConfig, paths: PigPaths): void {
       ssl: paths.sslDir,
     },
     network: config.network,
+    tcp: config.tcp,
   }, null, 2));
 }

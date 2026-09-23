@@ -100,6 +100,12 @@ async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOv
     allowedInternalHosts: config.network.allowedInternalHosts,
     secrets: buildSecrets(config, hostEnvironment),
   });
+  const tcpOptions = Object.keys(config.tcp.hosts).length === 0
+    ? {}
+    : {
+        dns: { mode: "synthetic" as const, syntheticHostMapping: "per-host" as const },
+        tcp: config.tcp,
+      };
 
   return VM.create({
     sandbox: {
@@ -110,6 +116,7 @@ async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOv
     memory: overrides.memory ?? config.memory,
     cpus: overrides.cpus ?? config.cpus,
     httpHooks,
+    ...tcpOptions,
     env: {
       ...secretEnv,
       HOME: "/root",
