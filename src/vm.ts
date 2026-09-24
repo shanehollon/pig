@@ -17,6 +17,7 @@ import { resolvePigImage } from "./image.js";
 import { expandHome } from "./paths.js";
 import { rootOwnedProvider } from "./provider.js";
 import { ensureState } from "./state.js";
+import { buildLocalTcpProxyScript, prepareTcpForwarding, type LocalTcpProxy } from "./tcp.js";
 import type { PigConfig, PigPaths } from "./types.js";
 
 export interface RuntimeOverrides {
@@ -88,7 +89,41 @@ async function trustMitmCertificate(vm: VM): Promise<void> {
   if (!result.ok) throw new Error(`Failed to configure Java TLS trust: ${result.stderr.trim()}`);
 }
 
-async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOverrides): Promise<VM> {
+async function startLocalTcpProxies(vm: VM, proxies: LocalTcpProxy[]): Promise<void> {
+  if (proxies.length === 0) return;
+  const proc = vm.exec(["/usr/local/bin/node", "-e", buildLocalTcpProxyScript(proxies)], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const stdout = proc.stdout;
+  const stderr = proc.stderr;
+  if (!stdout || !stderr) throw new Error("Failed to capture local TCP proxy output");
+
+  let stderrText = "";
+  stderr.on("data", (chunk: Buffer | string) => {
+    stderrText += chunk.toString();
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out starting local TCP proxies")), 10_000);
+    stdout.once("data", (chunk: Buffer | string) => {
+      clearTimeout(timer);
+      if (chunk.toString().includes("READY")) resolve();
+      else reject(new Error(`Unexpected local TCP proxy output: ${chunk.toString().trim()}`));
+    });
+    void proc.result.then((result) => {
+      clearTimeout(timer);
+      reject(new Error(`Local TCP proxy exited with code ${result.exitCode}: ${stderrText.trim()}`));
+    }, reject);
+  });
+}
+
+async function createVm(
+  config: PigConfig,
+  paths: PigPaths,
+  overrides: RuntimeOverrides,
+  tcpHosts: Record<string, string>,
+): Promise<VM> {
   const image = overrides.image ?? config.image;
   if (!resolvePigImage(image)) {
     throw new Error(`Image ${image} is not built for this machine. Run: pig image build`);
@@ -100,11 +135,11 @@ async function createVm(config: PigConfig, paths: PigPaths, overrides: RuntimeOv
     allowedInternalHosts: config.network.allowedInternalHosts,
     secrets: buildSecrets(config, hostEnvironment),
   });
-  const tcpOptions = Object.keys(config.tcp.hosts).length === 0
+  const tcpOptions = Object.keys(tcpHosts).length === 0
     ? {}
     : {
         dns: { mode: "synthetic" as const, syntheticHostMapping: "per-host" as const },
-        tcp: config.tcp,
+        tcp: { hosts: tcpHosts },
       };
 
   return VM.create({
@@ -143,12 +178,20 @@ async function withVm<T>(
   action: (vm: VM) => Promise<T>,
 ): Promise<T> {
   ensureState(paths, config);
-  const vm = await createVm(config, paths, overrides);
+  const tcpForwarding = await prepareTcpForwarding(config.tcp);
+  let vm: VM;
+  try {
+    vm = await createVm(config, paths, overrides, tcpForwarding.hosts);
+  } catch (error) {
+    await tcpForwarding.close();
+    throw error;
+  }
   let closing = false;
   const close = async () => {
     if (closing) return;
     closing = true;
     await vm.close().catch(() => undefined);
+    await tcpForwarding.close().catch(() => undefined);
   };
   const onInterrupt = () => void close().finally(() => process.exit(130));
   const onTerminate = () => void close().finally(() => process.exit(143));
@@ -156,6 +199,7 @@ async function withVm<T>(
   process.once("SIGTERM", onTerminate);
   try {
     await trustMitmCertificate(vm);
+    await startLocalTcpProxies(vm, tcpForwarding.localProxies);
     return await action(vm);
   } finally {
     await close();

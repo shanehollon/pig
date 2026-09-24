@@ -190,17 +190,30 @@ configuration at `~/.pig/config.json`:
 {
   "tcp": {
     "hosts": {
-      "redis.pig.internal:6379": "127.0.0.1:6379",
-      "postgres.pig.internal:5432": "127.0.0.1:5432"
+      "localhost:6379": "127.0.0.1:6379",
+      "localhost:5432": "127.0.0.1:5432"
     }
   }
 }
 ```
 
 The mapping key is the hostname and optional port used inside the VM. The value
-is the host-side destination and must include a port. With the example above,
-configure tests running in Pig to connect to `redis.pig.internal:6379` and
-`postgres.pig.internal:5432`.
+is the host-side destination and must include a port. Loopback mappings require
+an explicit port and transparently forward that guest `localhost` port to the
+host, so existing test configuration does not need to change. A mapped loopback
+port is reserved and cannot also be used by a service running inside the VM.
+
+Named aliases are also supported when explicit names are preferred:
+
+```json
+{
+  "tcp": {
+    "hosts": {
+      "redis.pig.internal:6379": "127.0.0.1:6379"
+    }
+  }
+}
+```
 
 Containers must publish those ports to the host. Binding them to host loopback
 keeps them private to the machine:
