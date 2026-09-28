@@ -1,0 +1,45 @@
+{
+  description = "Pig, a Pi VM powered by Gondolin and QEMU";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { nixpkgs, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      inherit (pkgs) lib;
+      pig = pkgs.buildNpmPackage {
+        pname = "pig";
+        version = "0.1.0";
+        src = ./.;
+        nodejs = pkgs.nodejs_24;
+        npmDepsHash = "sha256-CguXs28gQXzmrZxTryG8LKdevJuzq2ZpKwzmDLPuCFs=";
+
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          npm run check
+          runHook postCheck
+        '';
+
+        makeWrapperArgs = [
+          "--prefix" "PATH" ":" (lib.makeBinPath [
+            pkgs.nodejs_24
+            pkgs.qemu
+            pkgs.lz4
+            pkgs.e2fsprogs
+            pkgs.docker-client
+          ])
+        ];
+      };
+    in
+    {
+      packages.${system}.default = pig;
+      apps.${system}.default = {
+        type = "app";
+        program = "${pig}/bin/pig";
+        meta.description = "Run Pig in a Gondolin/QEMU VM";
+      };
+      checks.${system}.default = pig;
+    };
+}
