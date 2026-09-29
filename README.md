@@ -85,6 +85,21 @@ The initial image build takes longer than a normal launch. Rebuild it only after
 changing the Dockerfile or other image contents; Pi settings, extensions, and
 skills do not require an image rebuild.
 
+### Nix installation (x86_64 Linux)
+
+From a clone of this repository, install Pig with:
+
+```sh
+nix profile install .
+pig doctor
+pig image build
+```
+
+The flake includes Node.js, QEMU, `lz4`, `e2fsprogs`, and the Docker client.
+Building the guest image still requires a running Docker-compatible daemon;
+normal VM launches do not. You can also run Pig without installing it using
+`nix run . -- doctor`, or run the build and tests with `nix flake check`.
+
 ## Everyday commands
 
 ```sh
