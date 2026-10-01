@@ -3,3 +3,10 @@ dist/
 *.log
 .DS_Store
 .pig.local.json
+.pig.json
+.pig/
+.env
+.env.*
+!.env.example
+.npmrc
+*.tgz

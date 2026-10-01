@@ -10,7 +10,7 @@
       inherit (pkgs) lib;
       pig = pkgs.buildNpmPackage {
         pname = "pig";
-        version = "0.1.0";
+        version = (builtins.fromJSON (builtins.readFile ./package.json)).version;
         src = ./.;
         nodejs = pkgs.nodejs_24;
         npmDepsHash = "sha256-CguXs28gQXzmrZxTryG8LKdevJuzq2ZpKwzmDLPuCFs=";

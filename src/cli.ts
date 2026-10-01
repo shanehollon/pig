@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { loadConfig } from "./config.js";
 import { doctor, printStatus } from "./doctor.js";
 import { buildJvmImage, readImageBuildOptions, resolvePigImage, type ImageBuildOptions } from "./image.js";
@@ -5,7 +6,7 @@ import { resolvePaths } from "./paths.js";
 import type { PigConfig } from "./types.js";
 import { runCommand, runPi, runShell, type RuntimeOverrides } from "./vm.js";
 
-const VERSION = "0.1.0";
+const VERSION: string = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 function help(): void {
   console.log(`pig ${VERSION} — run Pi in a Gondolin/QEMU VM

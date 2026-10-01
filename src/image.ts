@@ -14,10 +14,10 @@ import { hostPiVersion, validatePiVersion } from "./pi-version.js";
 import { run } from "./process.js";
 import type { Architecture, PigPaths } from "./types.js";
 
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function imageSourceDir(): string {
-  return path.join(REPOSITORY_ROOT, "images", "jvm");
+  return path.join(PACKAGE_ROOT, "images", "jvm");
 }
 
 function readBuildConfig(architecture: Architecture, ociImage: string): BuildConfig {

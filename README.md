@@ -24,12 +24,16 @@ Pig is tested end to end on Apple Silicon macOS. Its Linux paths use Gondolin's
 supported QEMU backend, but have not yet been exercised by this project's test
 environment.
 
-1. Clone the repository:
+1. Install pig from npm:
 
    ```sh
-   git clone https://github.com/shanehollon/pig.git
-   cd pig
+   npm install --global @shanehollon/pig
    ```
+
+   The package includes the compiled CLI and default image sources. No clone or
+   TypeScript build is needed. These instructions apply once the package has
+   been published; see [Development and publishing](#development-and-publishing)
+   to install a local package before the first release.
 
 2. Install the VM host tools.
 
@@ -51,21 +55,13 @@ environment.
    sudo apt install qemu-system-x86 qemu-utils lz4 e2fsprogs
    ```
 
-3. Install and link pig:
-
-   ```sh
-   npm ci
-   npm run build
-   npm link
-   ```
-
-4. Check the host setup:
+3. Check the host setup:
 
    ```sh
    pig doctor
    ```
 
-5. Build the default VM image:
+4. Build the default VM image:
 
    ```sh
    pig image build
@@ -74,7 +70,7 @@ environment.
    Docker is only needed to build or rebuild an image. Normal `pig` runs use
    QEMU and do not require Docker.
 
-6. Start Pi from any project:
+5. Start Pi from any project:
 
    ```sh
    cd ~/projects/my-app
@@ -84,6 +80,12 @@ environment.
 The initial image build takes longer than a normal launch. Rebuild it only after
 changing the Dockerfile or other image contents, including the installed Pi
 version. Pi settings, extensions, and skills do not require an image rebuild.
+
+After a new release, update the CLI with:
+
+```sh
+npm install --global @shanehollon/pig@latest
+```
 
 ### Nix installation (x86_64 Linux)
 
@@ -330,16 +332,59 @@ JAVA_25_HOME=/usr/lib/jvm/temurin-25-jdk
 ## Files and cleanup
 
 Generated images, caches, sessions, certificates, and runtime files live under
-`~/.pig`. Source code remains in the cloned repository. The workspace and shared
-Pi configuration are visible to guest code, so do not add sensitive host mounts
-such as `~/.ssh` or `~/.aws`.
+`~/.pig`. The CLI and bundled image sources live in the npm installation. The
+workspace and shared Pi configuration are visible to guest code, so do not add
+sensitive host mounts such as `~/.ssh` or `~/.aws`.
 
-Remove the linked command and all generated pig state:
+Remove the installed command:
 
 ```sh
-npm unlink --global @shanehollon/pig
-rm -rf ~/.pig
+npm uninstall --global @shanehollon/pig
 ```
 
-This does not remove the source checkout, the shared `~/.pi/agent` directory, or
-Docker's normal build cache.
+Uninstalling preserves `~/.pig`, the shared `~/.pi/agent` directory, and Docker's
+normal build cache. Remove `~/.pig` separately if you also want to delete generated
+images, caches, certificates, and sessions.
+
+## Development and publishing
+
+Contributors can build and link a checkout:
+
+```sh
+git clone https://github.com/shanehollon/pig.git
+cd pig
+npm ci
+npm run check
+npm link
+```
+
+Verify the actual npm package with:
+
+```sh
+npm run check:package
+```
+
+This builds a tarball, checks its file allowlist, and installs it into a temporary
+prefix with production dependencies and install scripts disabled. It verifies
+the installed `pig` command and bundled image sources from a separate workspace.
+It does not require Docker or start a VM.
+
+To install the same tarball locally before publishing:
+
+```sh
+npm pack
+npm install --global ./shanehollon-pig-0.1.0.tgz
+pig --help
+```
+
+For a release, update the version with `npm version`, sign in with `npm login`,
+then run:
+
+```sh
+npm publish
+```
+
+Publishing runs the type checks, tests, and installed-package verification first.
+The package contains only the CLI, compiled JavaScript, default image sources,
+README, license, and npm metadata. Local configuration, credentials, caches,
+tests, and Git history are excluded from the tarball.
