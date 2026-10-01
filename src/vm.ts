@@ -13,8 +13,10 @@ import {
   type VirtualProvider,
 } from "@earendil-works/gondolin";
 import { loadHostEnvironment } from "./environment.js";
-import { resolvePigImage } from "./image.js";
+import { buildJvmImage, resolvePigImage } from "./image.js";
 import { expandHome } from "./paths.js";
+import { imagePiVersion, requestPiRebuild } from "./pi.js";
+import { hostPiVersion } from "./pi-version.js";
 import { rootOwnedProvider } from "./provider.js";
 import { ensureState } from "./state.js";
 import { buildLocalTcpProxyScript, prepareTcpForwarding, type LocalTcpProxy } from "./tcp.js";
@@ -177,20 +179,15 @@ async function withVm<T>(
   overrides: RuntimeOverrides,
   action: (vm: VM) => Promise<T>,
 ): Promise<T> {
+  const version = hostPiVersion();
   ensureState(paths, config);
   const tcpForwarding = await prepareTcpForwarding(config.tcp);
-  let vm: VM;
-  try {
-    vm = await createVm(config, paths, overrides, tcpForwarding.hosts);
-  } catch (error) {
-    await tcpForwarding.close();
-    throw error;
-  }
+  let vm: VM | undefined;
   let closing = false;
   const close = async () => {
     if (closing) return;
     closing = true;
-    await vm.close().catch(() => undefined);
+    await vm?.close().catch(() => undefined);
     await tcpForwarding.close().catch(() => undefined);
   };
   const onInterrupt = () => void close().finally(() => process.exit(130));
@@ -198,6 +195,24 @@ async function withVm<T>(
   process.once("SIGINT", onInterrupt);
   process.once("SIGTERM", onTerminate);
   try {
+    const reference = overrides.image ?? config.image;
+    const image = resolvePigImage(reference);
+    vm = await createVm(config, paths, overrides, tcpForwarding.hosts);
+    if (version) {
+      const rebuild = await requestPiRebuild(
+        paths, reference, image?.source === "ref" ? image.buildId : undefined, version, await imagePiVersion(vm),
+      );
+      if (rebuild) {
+        await vm.close();
+        vm = undefined;
+        await buildJvmImage(paths, rebuild);
+        vm = await createVm(config, paths, overrides, tcpForwarding.hosts);
+        const rebuiltVersion = await imagePiVersion(vm);
+        if (rebuiltVersion !== version) {
+          throw new Error(`Rebuilt image has Pi ${rebuiltVersion}, expected ${version}. Check that its Dockerfile uses ARG PI_VERSION.`);
+        }
+      }
+    }
     await trustMitmCertificate(vm);
     await startLocalTcpProxies(vm, tcpForwarding.localProxies);
     return await action(vm);

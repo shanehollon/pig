@@ -1,6 +1,6 @@
 import { loadConfig } from "./config.js";
 import { doctor, printStatus } from "./doctor.js";
-import { buildJvmImage, type ImageBuildOptions } from "./image.js";
+import { buildJvmImage, readImageBuildOptions, resolvePigImage, type ImageBuildOptions } from "./image.js";
 import { resolvePaths } from "./paths.js";
 import type { PigConfig } from "./types.js";
 import { runCommand, runPi, runShell, type RuntimeOverrides } from "./vm.js";
@@ -16,6 +16,7 @@ Usage:
   pig shell [options]              Open a shell in the project VM
   pig exec [options] -- COMMAND    Run a command in the project VM
   pig image build [options]        Build a JVM guest image
+  pig image update [options]       Rebuild the configured image to match host Pi
   pig doctor                       Check host prerequisites and image status
   pig status                       Show resolved configuration and state paths
 
@@ -29,6 +30,7 @@ Image build options:
   --dockerfile FILE Dockerfile to build (default: bundled JVM image)
   --context DIR     Docker build context (default: Dockerfile directory)
   --tag REF         Gondolin image reference (default: configured image)
+  --pi-version VER  Pi npm version, or host (default: host version when installed)
 
 Configuration:
   ~/.pig/config.json               User defaults
@@ -42,11 +44,12 @@ function parseImageBuildArgs(args: string[], defaultReference: string): ImageBui
   for (let index = 0; index < args.length; index += 2) {
     const arg = args[index];
     const value = args[index + 1];
-    if (!value || !["--dockerfile", "--context", "--tag"].includes(arg ?? "")) {
-      throw new Error("Usage: pig image build [--dockerfile FILE] [--context DIR] [--tag REF]");
+    if (!value || !["--dockerfile", "--context", "--tag", "--pi-version"].includes(arg ?? "")) {
+      throw new Error("Usage: pig image build [--dockerfile FILE] [--context DIR] [--tag REF] [--pi-version VERSION|host]");
     }
     if (arg === "--dockerfile") options.dockerfile = value;
     else if (arg === "--context") options.context = value;
+    else if (arg === "--pi-version") options.piVersion = value;
     else options.reference = value;
   }
   return options;
@@ -102,8 +105,16 @@ async function main(): Promise<number> {
     return 0;
   }
   if (command === "image") {
-    if (args[1] !== "build") throw new Error("Usage: pig image build [options]");
-    const result = await buildJvmImage(paths, parseImageBuildArgs(args.slice(2), config.image));
+    if (args[1] !== "build" && args[1] !== "update") throw new Error("Usage: pig image build|update [options]");
+    let options = parseImageBuildArgs(args.slice(2), config.image);
+    if (args[1] === "update") {
+      const reference = options.reference ?? config.image;
+      const image = resolvePigImage(reference);
+      const sources = readImageBuildOptions(paths, reference, image?.source === "ref" ? image.buildId : undefined);
+      if (!sources) throw new Error("Image build sources are unavailable. Use pig image build --dockerfile FILE --pi-version host to rebuild explicitly.");
+      options = { ...sources, ...options, piVersion: options.piVersion ?? "host" };
+    }
+    const result = await buildJvmImage(paths, options);
     console.log(`Built ${result.reference} (${result.architecture})`);
     console.log(`Build ID: ${result.buildId}`);
     console.log(`Assets:   ${result.assetDir}`);

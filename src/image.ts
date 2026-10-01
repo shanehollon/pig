@@ -10,6 +10,7 @@ import {
   type BuildConfig,
 } from "@earendil-works/gondolin";
 import { hostArchitecture, ociPlatform } from "./paths.js";
+import { hostPiVersion, validatePiVersion } from "./pi-version.js";
 import { run } from "./process.js";
 import type { Architecture, PigPaths } from "./types.js";
 
@@ -34,11 +35,12 @@ function readBuildConfig(architecture: Architecture, ociImage: string): BuildCon
   };
 }
 
-function sourceFingerprint(architecture: Architecture, dockerfile: string): string {
+function sourceFingerprint(architecture: Architecture, dockerfile: string, piVersion: string | undefined): string {
   const hash = createHash("sha256");
   hash.update(fs.readFileSync(dockerfile));
   hash.update(fs.readFileSync(path.join(imageSourceDir(), "gondolin.json")));
   hash.update(architecture);
+  if (piVersion) hash.update(piVersion);
   return hash.digest("hex").slice(0, 12);
 }
 
@@ -46,6 +48,32 @@ export interface ImageBuildOptions {
   reference?: string;
   dockerfile?: string;
   context?: string;
+  piVersion?: string;
+}
+
+function metadataPath(paths: PigPaths, buildId: string): string {
+  const identity = createHash("sha256").update(buildId).digest("hex").slice(0, 16);
+  return path.join(paths.home, "metadata", `image-${hostArchitecture()}-${identity}.json`);
+}
+
+export function readImageBuildOptions(
+  paths: PigPaths,
+  reference: string,
+  buildId: string | undefined,
+): ImageBuildOptions | undefined {
+  if (!buildId) return undefined;
+  for (const file of [metadataPath(paths, buildId), path.join(paths.home, "metadata", `image-${hostArchitecture()}.json`)]) {
+    try {
+      const metadata = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (metadata.buildId !== buildId || typeof metadata.dockerfile !== "string" || typeof metadata.context !== "string") continue;
+      if (!fs.existsSync(metadata.dockerfile) || !fs.statSync(metadata.dockerfile).isFile()) continue;
+      if (!fs.existsSync(metadata.context) || !fs.statSync(metadata.context).isDirectory()) continue;
+      return { reference, dockerfile: metadata.dockerfile, context: metadata.context };
+    } catch {
+      // Old or imported images may not have locally available build sources.
+    }
+  }
+  return undefined;
 }
 
 export interface ImageBuildResult {
@@ -67,12 +95,16 @@ export async function buildJvmImage(
     options.dockerfile ?? (options.context ? path.join(contextDir, "Dockerfile") : path.join(imageSourceDir(), "Dockerfile")),
   );
   const reference = options.reference ?? "pig-jvm:latest";
+  const piVersion = options.piVersion === "host" || options.piVersion === undefined
+    ? hostPiVersion()
+    : validatePiVersion(options.piVersion);
+  if (options.piVersion === "host" && !piVersion) throw new Error("Pi is not installed on the host. Use --pi-version VERSION instead.");
   if (!fs.existsSync(dockerfile)) throw new Error(`Dockerfile does not exist: ${dockerfile}`);
   if (!fs.statSync(dockerfile).isFile()) throw new Error(`Dockerfile is not a file: ${dockerfile}`);
   if (!fs.existsSync(contextDir) || !fs.statSync(contextDir).isDirectory()) {
     throw new Error(`Docker build context is not a directory: ${contextDir}`);
   }
-  const fingerprint = sourceFingerprint(architecture, dockerfile);
+  const fingerprint = sourceFingerprint(architecture, dockerfile, piVersion);
   const ociImage = `pig-jvm-rootfs:${architecture}-${fingerprint}`;
   fs.mkdirSync(paths.tmpDir, { recursive: true });
   fs.mkdirSync(paths.imagesDir, { recursive: true });
@@ -90,6 +122,7 @@ export async function buildJvmImage(
       ociImage,
       "--file",
       dockerfile,
+      ...(piVersion ? ["--build-arg", `PI_VERSION=${piVersion}`] : []),
       contextDir,
     ]);
 
@@ -105,18 +138,18 @@ export async function buildJvmImage(
 
     const metadataDir = path.join(paths.home, "metadata");
     fs.mkdirSync(metadataDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(metadataDir, `image-${architecture}.json`),
-      `${JSON.stringify({
-        reference,
-        buildId: imported.buildId,
-        architecture,
-        sourceFingerprint: fingerprint,
-        dockerfile,
-        context: contextDir,
-        createdAt: new Date().toISOString(),
-      }, null, 2)}\n`,
-    );
+    const metadata = `${JSON.stringify({
+      reference,
+      buildId: imported.buildId,
+      architecture,
+      sourceFingerprint: fingerprint,
+      dockerfile,
+      context: contextDir,
+      piVersion: piVersion ?? null,
+      createdAt: new Date().toISOString(),
+    }, null, 2)}\n`;
+    fs.writeFileSync(path.join(metadataDir, `image-${architecture}.json`), metadata);
+    fs.writeFileSync(metadataPath(paths, imported.buildId), metadata);
 
     return {
       reference,

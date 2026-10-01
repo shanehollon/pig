@@ -82,8 +82,8 @@ environment.
    ```
 
 The initial image build takes longer than a normal launch. Rebuild it only after
-changing the Dockerfile or other image contents; Pi settings, extensions, and
-skills do not require an image rebuild.
+changing the Dockerfile or other image contents, including the installed Pi
+version. Pi settings, extensions, and skills do not require an image rebuild.
 
 ### Nix installation (x86_64 Linux)
 
@@ -111,6 +111,7 @@ pig exec -- java -version           # run one command in the VM
 pig exec -- ./gradlew test          # run a project command in the VM
 pig status                          # show resolved paths and configuration
 pig doctor                          # check host dependencies and image status
+pig image update                    # rebuild the image to match your host Pi
 ```
 
 Override resources for one run:
@@ -134,6 +135,26 @@ directory is mounted read-write in the VM, so local settings, authentication,
 extensions, and installed packages are immediately available to `pig`. Global
 skills under `~/.agents/skills` are mounted read-only. Active pig sessions are
 stored separately under `~/.pig/sessions`.
+
+Pi itself is installed in the VM image. On interactive startup, Pig compares
+the image's Pi version with your host's `pi --version`. If they differ, it offers
+to rebuild the image with the exact host version, then launches the new image.
+Rebuilding requires Docker. Declining keeps the existing image and remembers
+your choice for that version mismatch; another host version change prompts again.
+Scripts, pipes, and other noninteractive runs only print a notice and continue
+with the current image. If Pi is not installed on the host, no comparison is made.
+
+You can rebuild explicitly at any time:
+
+```sh
+pig image update
+pig image build --pi-version 0.99.2  # select an exact npm version
+```
+
+Image builds default to the host Pi version when installed, otherwise the
+Dockerfile's default. Startup rebuilds reuse the original Dockerfile, context,
+and image reference. For imported images or unavailable source files, Pig prints
+instructions instead of offering an automatic rebuild.
 
 The host-only `extensions/gondolin` extension is hidden inside the VM to avoid
 recursively starting another VM. Hide additional host-only paths with
@@ -297,8 +318,9 @@ Select it in `.pig.json`:
 ```
 
 A custom image must provide `/bin/sh` and `/usr/local/bin/pi`; `/bin/bash` is
-also required by `pig shell`. For automatic Java TLS setup, use the default JDK
-locations:
+also required by `pig shell`. To support Pi version selection during a rebuild,
+its Dockerfile must use `ARG PI_VERSION` when installing Pi. For automatic Java
+TLS setup, use the default JDK locations:
 
 ```text
 JAVA_HOME=/opt/java/openjdk

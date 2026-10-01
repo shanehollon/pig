@@ -2,8 +2,6 @@ FROM node:24.21.0-bookworm-slim AS node
 FROM eclipse-temurin:25-jdk-noble AS jdk25
 FROM eclipse-temurin:17-jdk-noble
 
-ARG PI_VERSION=0.85.1
-
 COPY --from=node /usr/local/ /usr/local/
 COPY --from=jdk25 /opt/java/openjdk/ /usr/lib/jvm/temurin-25-jdk/
 
@@ -36,6 +34,7 @@ RUN apt-get update \
     && ln -s /opt/java/openjdk /usr/lib/jvm/temurin-17-jdk \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd
 
+ARG PI_VERSION=0.85.1
 RUN npm install --global "@earendil-works/pi-coding-agent@${PI_VERSION}" \
     && mkdir -p "${PI_CODING_AGENT_DIR}" \
     && chmod -R a+rX /opt/pig
