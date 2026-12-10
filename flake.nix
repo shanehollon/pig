@@ -13,7 +13,8 @@
         version = (builtins.fromJSON (builtins.readFile ./package.json)).version;
         src = ./.;
         nodejs = pkgs.nodejs_24;
-        npmDepsHash = "sha256-CguXs28gQXzmrZxTryG8LKdevJuzq2ZpKwzmDLPuCFs=";
+        npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
+        npmConfigHook = pkgs.importNpmLock.npmConfigHook;
 
         doCheck = true;
         checkPhase = ''
@@ -26,8 +27,10 @@
           "--prefix" "PATH" ":" (lib.makeBinPath [
             pkgs.nodejs_24
             pkgs.qemu
+            pkgs.cpio
             pkgs.lz4
             pkgs.e2fsprogs
+            pkgs.which
             pkgs.docker-client
           ])
         ];

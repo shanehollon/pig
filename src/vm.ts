@@ -1,12 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import {
   createHttpHooks,
-  createShadowPathPredicate,
   RealFSProvider,
   ReadonlyProvider,
-  ShadowProvider,
   VM,
   type DebugComponent,
   type SecretDefinition,
@@ -14,9 +13,10 @@ import {
 } from "@earendil-works/gondolin";
 import { loadHostEnvironment } from "./environment.js";
 import { buildJvmImage, resolvePigImage } from "./image.js";
+import { piAgentMounts } from "./pi-agent.js";
 import { expandHome } from "./paths.js";
-import { imagePiVersion, requestPiRebuild } from "./pi.js";
-import { hostPiVersion } from "./pi-version.js";
+import { requestPiRebuild } from "./pi.js";
+import { detectHostPiVersion, imagePiVersion } from "./pi-version.js";
 import { rootOwnedProvider } from "./provider.js";
 import { ensureState } from "./state.js";
 import { buildLocalTcpProxyScript, prepareTcpForwarding, type LocalTcpProxy } from "./tcp.js";
@@ -27,10 +27,6 @@ export interface RuntimeOverrides {
   cpus?: number;
   image?: string;
   debug?: boolean;
-}
-
-function quote(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 function debugLogger(enabled: boolean): ((component: DebugComponent, message: string) => void) | null {
@@ -53,14 +49,11 @@ function createProvider(hostPath: string, readonly: boolean): VirtualProvider {
 }
 
 function buildMounts(config: PigConfig, paths: PigPaths): Record<string, VirtualProvider> {
-  const sharedPiAgent = new ShadowProvider(rootOwnedProvider(new RealFSProvider(config.piConfigDir)), {
-    shouldShadow: createShadowPathPredicate(config.piExcludedPaths),
-  });
   const mounts: Record<string, VirtualProvider> = {
     "/workspace": rootOwnedProvider(new RealFSProvider(config.projectDir)),
-    "/opt/pig/pi-agent": sharedPiAgent,
-    "/opt/pig/pi-agent/bin": rootOwnedProvider(new RealFSProvider(path.join(paths.piPlatformDir, "bin"))),
-    "/opt/pig/pi-agent/tmp": rootOwnedProvider(new RealFSProvider(path.join(paths.piPlatformDir, "tmp"))),
+    ...piAgentMounts(config, paths),
+    "/opt/pig/pi-agent/bin": rootOwnedProvider(new RealFSProvider(path.join(paths.piProjectDir, "bin"))),
+    "/opt/pig/pi-agent/tmp": rootOwnedProvider(new RealFSProvider(path.join(paths.piProjectDir, "tmp"))),
     "/opt/pig/pi-agent/sessions": rootOwnedProvider(new RealFSProvider(paths.sessionsDir)),
     "/pig/gradle": rootOwnedProvider(new RealFSProvider(paths.gradleDir)),
     "/pig/sessions": rootOwnedProvider(new RealFSProvider(paths.sessionsDir)),
@@ -125,12 +118,8 @@ async function createVm(
   paths: PigPaths,
   overrides: RuntimeOverrides,
   tcpHosts: Record<string, string>,
+  assetDir: string,
 ): Promise<VM> {
-  const image = overrides.image ?? config.image;
-  if (!resolvePigImage(image)) {
-    throw new Error(`Image ${image} is not built for this machine. Run: pig image build`);
-  }
-
   const hostEnvironment = loadHostEnvironment(config);
   const { httpHooks, env: secretEnv } = createHttpHooks({
     ...(config.network.allowAll ? {} : { allowedHosts: config.network.allowedHosts }),
@@ -146,7 +135,7 @@ async function createVm(
 
   return VM.create({
     sandbox: {
-      imagePath: image,
+      imagePath: assetDir,
       console: "none",
       mitmCertDir: paths.sslDir,
     },
@@ -178,9 +167,12 @@ async function withVm<T>(
   paths: PigPaths,
   overrides: RuntimeOverrides,
   action: (vm: VM) => Promise<T>,
+  checkPiVersion = false,
 ): Promise<T> {
-  const version = hostPiVersion();
-  ensureState(paths, config);
+  const reference = overrides.image ?? config.image;
+  const image = resolvePigImage(reference);
+  if (!image) throw new Error(`Image ${reference} is not built for this machine. Run: pig image build`);
+  ensureState(paths);
   const tcpForwarding = await prepareTcpForwarding(config.tcp);
   let vm: VM | undefined;
   let closing = false;
@@ -195,22 +187,17 @@ async function withVm<T>(
   process.once("SIGINT", onInterrupt);
   process.once("SIGTERM", onTerminate);
   try {
-    const reference = overrides.image ?? config.image;
-    const image = resolvePigImage(reference);
-    vm = await createVm(config, paths, overrides, tcpForwarding.hosts);
+    vm = await createVm(config, paths, overrides, tcpForwarding.hosts, image.assetDir);
+    const version = checkPiVersion ? detectHostPiVersion() : undefined;
     if (version) {
       const rebuild = await requestPiRebuild(
-        paths, reference, image?.source === "ref" ? image.buildId : undefined, version, await imagePiVersion(vm),
+        paths, reference, image.source === "ref" ? image.buildId : undefined, version, await imagePiVersion(vm),
       );
       if (rebuild) {
         await vm.close();
         vm = undefined;
-        await buildJvmImage(paths, rebuild);
-        vm = await createVm(config, paths, overrides, tcpForwarding.hosts);
-        const rebuiltVersion = await imagePiVersion(vm);
-        if (rebuiltVersion !== version) {
-          throw new Error(`Rebuilt image has Pi ${rebuiltVersion}, expected ${version}. Check that its Dockerfile uses ARG PI_VERSION.`);
-        }
+        const built = await buildJvmImage(paths, rebuild);
+        vm = await createVm(config, paths, overrides, tcpForwarding.hosts, path.resolve(built.assetDir));
       }
     }
     await trustMitmCertificate(vm);
@@ -229,18 +216,18 @@ export async function runPi(
   piArgs: string[],
   overrides: RuntimeOverrides,
 ): Promise<number> {
+  const command = ["/usr/local/bin/pi", "--session-dir", "/pig/sessions", ...piArgs];
   return withVm(config, paths, overrides, async (vm) => {
-    const command = [
-      "cd /workspace",
-      `exec /usr/local/bin/pi --session-dir /pig/sessions ${piArgs.map(quote).join(" ")}`,
-    ].join(" && ");
-    const proc = vm.shell({
-      command: ["/bin/sh", "-c", command],
-      env: { TERM: process.env.TERM ?? "xterm-256color" },
-      attach: true,
-    });
-    return (await proc).exitCode;
-  });
+    if (process.stdin.isTTY && process.stdout.isTTY) {
+      return (await vm.shell({
+        command,
+        cwd: "/workspace",
+        env: { TERM: process.env.TERM ?? "xterm-256color" },
+        attach: true,
+      })).exitCode;
+    }
+    return execInWorkspace(vm, command, !process.stdin.isTTY);
+  }, true);
 }
 
 export async function runShell(
@@ -264,13 +251,24 @@ export async function runCommand(
   command: string[],
   overrides: RuntimeOverrides,
 ): Promise<number> {
-  return withVm(config, paths, overrides, async (vm) => {
-    const proc = vm.exec(command, {
+  return withVm(config, paths, overrides, (vm) => execInWorkspace(vm, command));
+}
+
+async function execInWorkspace(vm: VM, command: string[], forwardInput = true): Promise<number> {
+  const stdin = forwardInput ? process.stdin.pipe(new PassThrough()) : undefined;
+  try {
+    const result = await vm.exec(command, {
       cwd: "/workspace",
       env: { TERM: process.env.TERM ?? "xterm-256color" },
+      ...(stdin && { stdin }),
       stdout: process.stdout,
       stderr: process.stderr,
     });
-    return (await proc).exitCode;
-  });
+    return result.exitCode;
+  } finally {
+    if (stdin) {
+      process.stdin.unpipe(stdin);
+      stdin.destroy();
+    }
+  }
 }

@@ -22,6 +22,7 @@ export interface MountConfig {
 }
 
 export interface PigConfigFile {
+  trustedProjects?: string[];
   image?: string;
   memory?: string;
   cpus?: number;
@@ -53,7 +54,7 @@ export interface PigConfig {
 export interface PigPaths {
   home: string;
   configFile: string;
-  piPlatformDir: string;
+  piProjectDir: string;
   imagesDir: string;
   checkpointsDir: string;
   runtimeDir: string;

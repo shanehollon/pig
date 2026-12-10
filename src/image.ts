@@ -4,13 +4,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildAssets,
+  getImageObjectDirectory,
   importImageFromDirectory,
+  listImageRefs,
   resolveImageSelector,
   setImageRef,
+  VM,
   type BuildConfig,
+  type ResolvedImage,
 } from "@earendil-works/gondolin";
-import { hostArchitecture, ociPlatform } from "./paths.js";
-import { hostPiVersion, validatePiVersion } from "./pi-version.js";
+import { hostArchitecture, imageSelector, ociPlatform } from "./paths.js";
+import { detectHostPiVersion, hostPiVersion, imagePiVersion, validatePiVersion } from "./pi-version.js";
 import { run } from "./process.js";
 import type { Architecture, PigPaths } from "./types.js";
 
@@ -95,9 +99,9 @@ export async function buildJvmImage(
     options.dockerfile ?? (options.context ? path.join(contextDir, "Dockerfile") : path.join(imageSourceDir(), "Dockerfile")),
   );
   const reference = options.reference ?? "pig-jvm:latest";
-  const piVersion = options.piVersion === "host" || options.piVersion === undefined
+  const piVersion = options.piVersion === "host"
     ? hostPiVersion()
-    : validatePiVersion(options.piVersion);
+    : options.piVersion === undefined ? detectHostPiVersion() : validatePiVersion(options.piVersion);
   if (options.piVersion === "host" && !piVersion) throw new Error("Pi is not installed on the host. Use --pi-version VERSION instead.");
   if (!fs.existsSync(dockerfile)) throw new Error(`Dockerfile does not exist: ${dockerfile}`);
   if (!fs.statSync(dockerfile).isFile()) throw new Error(`Dockerfile is not a file: ${dockerfile}`);
@@ -134,7 +138,22 @@ export async function buildJvmImage(
     });
 
     const imported = importImageFromDirectory(assetsDir);
-    setImageRef(reference, imported.buildId, architecture);
+    if (options.piVersion && piVersion) {
+      const candidate = await VM.create({
+        sandbox: { imagePath: path.resolve(imported.assetDir), console: "none", netEnabled: false },
+        vfs: null,
+        memory: "3G",
+        env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+      });
+      try {
+        const actual = await imagePiVersion(candidate);
+        if (actual !== piVersion) {
+          throw new Error(`Built image has Pi ${actual}, expected ${piVersion}. Check that its Dockerfile uses ARG PI_VERSION.`);
+        }
+      } finally {
+        await candidate.close();
+      }
+    }
 
     const metadataDir = path.join(paths.home, "metadata");
     fs.mkdirSync(metadataDir, { recursive: true });
@@ -150,6 +169,7 @@ export async function buildJvmImage(
     }, null, 2)}\n`;
     fs.writeFileSync(path.join(metadataDir, `image-${architecture}.json`), metadata);
     fs.writeFileSync(metadataPath(paths, imported.buildId), metadata);
+    setImageRef(reference, imported.buildId, architecture);
 
     return {
       reference,
@@ -162,9 +182,29 @@ export async function buildJvmImage(
   }
 }
 
-export function resolvePigImage(reference: string): ReturnType<typeof resolveImageSelector> | undefined {
+export function resolvePigImage(reference: string): ResolvedImage | undefined {
+  let selector = imageSelector(reference);
   try {
-    return resolveImageSelector(reference, hostArchitecture());
+    const arch = hostArchitecture();
+    if (path.isAbsolute(selector)) return resolveImageSelector(selector, arch);
+
+    // Gondolin's general resolver tries the current directory first, even for tags.
+    let source: ResolvedImage["source"] = "build-id";
+    let objectDir: string;
+    try {
+      objectDir = getImageObjectDirectory(selector);
+    } catch {
+      // The store accepts only build IDs here. Look up named references separately.
+      if (!selector.includes(":")) selector += ":latest";
+      const ref = listImageRefs().find((entry) => entry.reference === selector);
+      if (!ref) return undefined;
+      const buildId = ref.targets[arch] ?? Object.values(ref.targets)[0];
+      if (!buildId) return undefined;
+      objectDir = getImageObjectDirectory(buildId);
+      source = "ref";
+    }
+    const image = resolveImageSelector(path.resolve(objectDir), arch);
+    return { ...image, selector, source };
   } catch {
     return undefined;
   }

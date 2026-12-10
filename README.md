@@ -1,4 +1,4 @@
-# pig
+# <img src="images/pig-logo.png" width="64" height="64" align="absmiddle" alt="Pig wearing a crooked elven crown"> pig
 
 `pig` runs Pi inside a local Linux microVM using Gondolin and QEMU. The current
 project is mounted read-write at `/workspace`; the rest of the guest is isolated.
@@ -7,8 +7,8 @@ The default image is aimed at Java and Kotlin development. It contains JDK 17,
 JDK 25, Node.js 24, Pi, and common build tools.
 
 > [!IMPORTANT]
-> At runtime, pig mounts your existing Pi settings, authentication, extensions,
-> packages, and global skills. Your normal Pi environment is available without
+> Pig starts with your existing Pi login, settings, extensions, packages, and
+> global skills. Your normal Pi environment is available without
 > baking it into the image. See [Pi configuration](#pi-configuration).
 
 ## First-time setup
@@ -18,22 +18,21 @@ Requirements:
 - macOS or Linux on `arm64` or `x86_64`
 - Node.js 23.6 or newer
 - Docker, or OrbStack on macOS, running while the image is built
-- QEMU, `lz4`, and `e2fsprogs`
-
-Pig is tested end to end on Apple Silicon macOS. Its Linux paths use Gondolin's
-supported QEMU backend, but have not yet been exercised by this project's test
-environment.
+- QEMU, `cpio`, `lz4`, and `e2fsprogs`
 
 1. Install pig from npm:
 
    ```sh
-   npm install --global @shanehollon/pig
+   npm install --global @npmshane/pig
    ```
 
-   The package includes the compiled CLI and default image sources. No clone or
-   TypeScript build is needed. These instructions apply once the package has
-   been published; see [Development and publishing](#development-and-publishing)
-   to install a local package before the first release.
+   To install from a source checkout, run these commands in the repository root.
+
+   ```sh
+   npm ci
+   npm run build
+   npm link
+   ```
 
 2. Install the VM host tools.
 
@@ -46,13 +45,13 @@ environment.
    Debian or Ubuntu on ARM64:
 
    ```sh
-   sudo apt install qemu-system-arm qemu-utils lz4 e2fsprogs
+   sudo apt install qemu-system-arm qemu-utils cpio lz4 e2fsprogs
    ```
 
    Debian or Ubuntu on x86_64:
 
    ```sh
-   sudo apt install qemu-system-x86 qemu-utils lz4 e2fsprogs
+   sudo apt install qemu-system-x86 qemu-utils cpio lz4 e2fsprogs
    ```
 
 3. Check the host setup:
@@ -84,7 +83,7 @@ version. Pi settings, extensions, and skills do not require an image rebuild.
 After a new release, update the CLI with:
 
 ```sh
-npm install --global @shanehollon/pig@latest
+npm install --global @npmshane/pig@latest
 ```
 
 ### Nix installation (x86_64 Linux)
@@ -97,10 +96,9 @@ pig doctor
 pig image build
 ```
 
-The flake includes Node.js, QEMU, `lz4`, `e2fsprogs`, and the Docker client.
-Building the guest image still requires a running Docker-compatible daemon;
-normal VM launches do not. You can also run Pig without installing it using
-`nix run . -- doctor`, or run the build and tests with `nix flake check`.
+The flake includes Node.js, QEMU, `cpio`, `lz4`, `e2fsprogs`, and the Docker client.
+Building the guest image requires a running Docker-compatible daemon. To run
+Pig directly from the checkout, use `nix run . -- doctor`.
 
 ## Everyday commands
 
@@ -132,15 +130,23 @@ without project-specific JVM agent configuration.
 
 ## Pi configuration
 
-**Your existing Pi environment is reused automatically.** The `~/.pi/agent`
-directory is mounted read-write in the VM, so local settings, authentication,
-extensions, and installed packages are immediately available to `pig`. Global
-skills under `~/.agents/skills` are mounted read-only. Active pig sessions are
-stored separately under `~/.pig/sessions`.
+Pig starts with your host Pi login and settings. It copies the top-level files
+from `~/.pi/agent`, including `auth.json` and `settings.json`, into a private
+profile under `~/.pig/pi/projects` for the current workspace and Pi config
+directory. Guest edits and refreshed credentials persist for that workspace.
+When you change or remove a source file on the host, the next
+launch picks up that change. Guest code can read the credentials in its profile.
 
-Pi itself is installed in the VM image. On interactive startup, Pig compares
-the image's Pi version with your host's `pi --version`. If they differ, it offers
-to rebuild the image with the exact host version, then launches the new image.
+Host Pi directories, including installed extensions and packages, are mounted
+read-only, so host updates are visible on the next run. Install shared extensions
+with Pi on the host. Global skills under `~/.agents/skills` are also read-only.
+Each workspace has its own Linux tools, temporary files, and sessions. On
+upgrade from a shared Pig profile, the first launch seeds the workspace from
+host Pi. If you logged in only inside the old VM, log in again in the workspace.
+
+Pi itself is installed in the VM image. When launching Pi, Pig compares
+the image's Pi version with your host's `pi --version`. In an interactive
+terminal, a mismatch prompts you to rebuild with the exact host version.
 Rebuilding requires Docker. Declining keeps the existing image and remembers
 your choice for that version mismatch; another host version change prompts again.
 Scripts, pipes, and other noninteractive runs only print a notice and continue
@@ -154,8 +160,10 @@ pig image build --pi-version 0.99.2  # select an exact npm version
 ```
 
 Image builds default to the host Pi version when installed, otherwise the
-Dockerfile's default. Startup rebuilds reuse the original Dockerfile, context,
-and image reference. For imported images or unavailable source files, Pig prints
+Dockerfile's default. When a Pi version is explicitly requested, Pig boots the
+candidate and checks its version before moving the image tag. Startup rebuilds
+reuse the original Dockerfile, context, and image reference. For imported
+images or unavailable source files, Pig prints
 instructions instead of offering an automatic rebuild.
 
 The host-only `extensions/gondolin` extension is hidden inside the VM to avoid
@@ -175,10 +183,27 @@ modules may not run in the Linux guest and require a Linux-compatible build.
 ## Project configuration
 
 `pig` reads user defaults from `~/.pig/config.json`, then searches upward from
-the current directory for `.pig.json`. Project settings override user settings;
-network allowlists are merged.
+the current directory for `.pig.json`. Project resource settings override
+user defaults. The built-in HTTP allowlist and your user configuration
+determine which destinations an untrusted project can reach.
 
-Example `.pig.json`:
+Any project can select an image tag or build ID from your Gondolin image store.
+For a local image directory, use an absolute path or an explicit relative path
+such as `./image`, resolved from the configuration file that declares it.
+A project needs trust to select a local directory, mount host paths, declare
+secrets, change `piConfigDir`, or expand HTTP access (including
+`network.allowAll`). To grant trust, list the directory containing its
+`.pig.json` in `~/.pig/config.json`.
+
+```json
+{ "trustedProjects": ["~/projects/my-app"] }
+```
+
+To allow an additional HTTP destination across projects, add it to
+`network.allowedHosts` in your user configuration. Trusted projects can add
+destinations for their own runs.
+
+Example `.pig.json` for a trusted project:
 
 ```json
 {
@@ -339,52 +364,9 @@ sensitive host mounts such as `~/.ssh` or `~/.aws`.
 Remove the installed command:
 
 ```sh
-npm uninstall --global @shanehollon/pig
+npm uninstall --global @npmshane/pig
 ```
 
 Uninstalling preserves `~/.pig`, the shared `~/.pi/agent` directory, and Docker's
 normal build cache. Remove `~/.pig` separately if you also want to delete generated
 images, caches, certificates, and sessions.
-
-## Development and publishing
-
-Contributors can build and link a checkout:
-
-```sh
-git clone https://github.com/shanehollon/pig.git
-cd pig
-npm ci
-npm run check
-npm link
-```
-
-Verify the actual npm package with:
-
-```sh
-npm run check:package
-```
-
-This builds a tarball, checks its file allowlist, and installs it into a temporary
-prefix with production dependencies and install scripts disabled. It verifies
-the installed `pig` command and bundled image sources from a separate workspace.
-It does not require Docker or start a VM.
-
-To install the same tarball locally before publishing:
-
-```sh
-npm pack
-npm install --global ./shanehollon-pig-0.1.0.tgz
-pig --help
-```
-
-For a release, update the version with `npm version`, sign in with `npm login`,
-then run:
-
-```sh
-npm publish
-```
-
-Publishing runs the type checks, tests, and installed-package verification first.
-The package contains only the CLI, compiled JavaScript, default image sources,
-README, license, and npm metadata. Local configuration, credentials, caches,
-tests, and Git history are excluded from the tarball.

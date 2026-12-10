@@ -29,14 +29,14 @@ try {
   const files = new Set(packed.files.map((file) => file.path));
   for (const required of [
     "package.json", "bin/pig.js", "dist/cli.js", "dist/image.js",
-    "images/jvm/Dockerfile", "images/jvm/gondolin.json", "README.md", "LICENSE",
+    "images/pig-logo.png", "images/jvm/Dockerfile", "images/jvm/gondolin.json", "README.md", "LICENSE",
   ]) {
     assert.ok(files.has(required), `Missing package file: ${required}`);
   }
   for (const file of files) {
     assert.match(
       file,
-      /^(?:package\.json|bin\/pig\.js|dist\/[^/]+\.js|images\/jvm\/(?:Dockerfile|gondolin\.json)|README\.md|LICENSE)$/,
+      /^(?:package\.json|bin\/pig\.js|dist\/[^/]+\.js|images\/pig-logo\.png|images\/jvm\/(?:Dockerfile|gondolin\.json)|README\.md|LICENSE)$/,
       `Unexpected package file: ${file}`,
     );
   }

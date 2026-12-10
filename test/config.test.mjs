@@ -61,13 +61,14 @@ test("findProjectConfig searches parent directories", () => {
   }
 });
 
-test("user and project configuration merge with network defaults", () => {
+test("user and trusted project configuration merge with network defaults", () => {
   const root = temporaryDirectory();
   const state = path.join(root, "state");
   const project = path.join(root, "project");
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(project, { recursive: true });
   fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({
+    trustedProjects: [project],
     memory: "2G",
     network: {
       allowedHosts: ["user.example"],

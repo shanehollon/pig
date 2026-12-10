@@ -13,10 +13,11 @@ interface Check {
 }
 
 function commandCheck(label: string, command: string, required = true): Check {
+  const ok = commandExists(command);
   return {
     label,
-    ok: commandExists(command),
-    detail: commandExists(command) ? command : `${command} not found`,
+    ok,
+    detail: ok ? command : `${command} not found`,
     required,
   };
 }
@@ -35,6 +36,8 @@ export function doctor(config: PigConfig, paths: PigPaths): number {
   const checks: Check[] = [
     commandCheck("QEMU", qemu),
     commandCheck("qemu-img", "qemu-img"),
+    commandCheck("cpio", "cpio", false),
+    commandCheck("lz4", "lz4", false),
     { label: "Node.js", ok: Number(process.versions.node.split(".")[0]) >= 23, detail: process.version, required: true },
     { label: "Docker", ok: docker, detail: docker ? "daemon reachable" : "daemon unavailable (needed to build images)", required: false },
     { label: "e2fsprogs", ok: Boolean(mke2fs), detail: mke2fs ?? "mke2fs not found (needed to build images)", required: false },
@@ -77,7 +80,7 @@ export function printStatus(config: PigConfig, paths: PigPaths): void {
     state: {
       pi: config.piConfigDir,
       piExcludedPaths: config.piExcludedPaths,
-      piPlatform: paths.piPlatformDir,
+      piPlatform: paths.piProjectDir,
       gradle: paths.gradleDir,
       sessions: paths.sessionsDir,
       ssl: paths.sslDir,

@@ -7,8 +7,8 @@ import path from "node:path";
 import test from "node:test";
 import { readImageBuildOptions } from "../dist/image.js";
 import { hostArchitecture } from "../dist/paths.js";
-import { hostPiVersion, validatePiVersion } from "../dist/pi-version.js";
-import { imagePiVersion, requestPiRebuild } from "../dist/pi.js";
+import { hostPiVersion, imagePiVersion, validatePiVersion } from "../dist/pi-version.js";
+import { requestPiRebuild } from "../dist/pi.js";
 
 function setup(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "pig-pi-test-"));

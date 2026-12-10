@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
-import type { VM } from "@earendil-works/gondolin";
 import { readImageBuildOptions, type ImageBuildOptions } from "./image.js";
 import { hostArchitecture } from "./paths.js";
 import type { PigPaths } from "./types.js";
@@ -25,12 +24,6 @@ async function confirmRebuild(question: string): Promise<boolean> {
   } finally {
     terminal.close();
   }
-}
-
-export async function imagePiVersion(vm: Pick<VM, "exec">): Promise<string> {
-  const result = await vm.exec(["/usr/local/bin/pi", "--version"]);
-  if (!result.ok) throw new Error(`Could not read VM Pi version: ${result.stderr.trim()}`);
-  return result.stdout.trim();
 }
 
 /** Offer an image rebuild without changing the currently running guest. */

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { expandHome, resolvePaths } from "./paths.js";
+import { expandHome, imageSelector, resolvePaths } from "./paths.js";
 import type {
   MountConfig,
   NetworkConfig,
@@ -68,6 +68,20 @@ function mergeNetwork(base: NetworkConfig, value?: Partial<NetworkConfig>): Netw
   };
 }
 
+function expandsNetwork(base: NetworkConfig, requested?: Partial<NetworkConfig>): boolean {
+  if (!requested || base.allowAll) return false;
+  const allowed = [...base.allowedHosts, ...base.allowedInternalHosts].map((host) => host.trim().toLowerCase());
+  if (allowed.includes("*")) return false;
+  if (requested.allowAll) return true;
+  // Gondolin treats only '*' as a wildcard. Match against host-approved patterns.
+  const patterns = allowed.map((host) => {
+    const escaped = host.replace(/[.+?^$(){}|[\]\\]/g, "\\$&").replaceAll("*", ".*");
+    return new RegExp("^" + escaped + "$");
+  });
+  return (requested.allowedHosts ?? []).some((host) =>
+    !patterns.some((pattern) => pattern.test(host.trim().toLowerCase())));
+}
+
 function mergeMounts(base: MountConfig[], value?: MountConfig[]): MountConfig[] {
   if (!value) return base;
   const byGuest = new Map(base.map((mount) => [mount.guest, mount]));
@@ -89,7 +103,7 @@ function applyConfig(base: PigConfig, value: PigConfigFile | undefined, configPa
   if (!value) return base;
   const merged: PigConfig = {
     ...base,
-    image: value.image ?? base.image,
+    image: value.image === undefined ? base.image : imageSelector(value.image, path.dirname(configPath)),
     memory: value.memory ?? base.memory,
     cpus: value.cpus ?? base.cpus,
     piConfigDir: value.piConfigDir ? path.resolve(expandHome(value.piConfigDir)) : base.piConfigDir,
@@ -126,9 +140,13 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
     mounts: [],
     projectDir: resolvedProjectDir,
   };
-  config = applyConfig(config, readConfigFile(userConfigPath), userConfigPath);
+  const userConfig = readConfigFile(userConfigPath);
+  config = applyConfig(config, userConfig, userConfigPath);
   if (projectConfigPath) {
     const projectConfig = readConfigFile(projectConfigPath);
+    if (projectConfig?.trustedProjects !== undefined) {
+      throw new Error(`trustedProjects may only be set in the user configuration: ${userConfigPath}`);
+    }
     if (projectConfig?.envScript !== undefined) {
       throw new Error(`envScript may only be set in the user configuration: ${userConfigPath}`);
     }
@@ -138,7 +156,23 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
     if (projectConfig?.tcp !== undefined) {
       throw new Error(`tcp may only be set in the user configuration: ${userConfigPath}`);
     }
-    config = applyConfig(config, projectConfig, projectConfigPath);
+    const merged = applyConfig(config, projectConfig, projectConfigPath);
+    const requiresTrust = projectConfig?.mounts?.length
+      || Object.keys(projectConfig?.secrets ?? {}).length
+      || projectConfig?.piConfigDir
+      || (projectConfig?.image !== undefined && path.isAbsolute(merged.image))
+      || expandsNetwork(config.network, projectConfig?.network);
+    if (requiresTrust) {
+      const directory = fs.realpathSync(path.dirname(projectConfigPath));
+      const trusted = userConfig?.trustedProjects?.some((entry) => {
+        const trustedPath = resolveConfigPath(entry, userConfigPath);
+        return fs.existsSync(trustedPath) && fs.realpathSync(trustedPath) === directory;
+      });
+      if (!trusted) {
+        throw new Error(`Project mounts, secrets, piConfigDir, local images, and expanded HTTP access require trust. Add ${JSON.stringify(directory)} to trustedProjects in ${userConfigPath}.`);
+      }
+    }
+    config = merged;
   }
   if (fs.existsSync(userConfigPath)) config.userConfigPath = userConfigPath;
   if (projectConfigPath) config.projectConfigPath = projectConfigPath;

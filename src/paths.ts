@@ -9,6 +9,12 @@ export function expandHome(value: string): string {
   return value;
 }
 
+/** Bare image names are store references. Directory selectors must be explicit. */
+export function imageSelector(value: string, directory = process.cwd()): string {
+  const selector = expandHome(value.trim());
+  return /^(?:\/|\.{1,2}(?:\/|$))/.test(selector) ? path.resolve(directory, selector) : selector;
+}
+
 export function pigHome(): string {
   return path.resolve(expandHome(process.env.PIG_HOME ?? "~/.pig"));
 }
@@ -25,7 +31,7 @@ export function resolvePaths(projectDir: string): PigPaths {
   return {
     home,
     configFile: path.join(home, "config.json"),
-    piPlatformDir: path.join(home, "pi", "platform"),
+    piProjectDir: path.join(home, "pi", "projects", id),
     imagesDir: path.join(home, "images"),
     checkpointsDir: path.join(home, "checkpoints"),
     runtimeDir: path.join(home, "runtime"),

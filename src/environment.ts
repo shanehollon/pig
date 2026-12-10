@@ -27,7 +27,7 @@ export function loadHostEnvironment(config: PigConfig): NodeJS.ProcessEnv {
 
   const result = spawnSync(
     "/bin/sh",
-    ["-c", '. "$1"\n"$2" -e "$3" >&3', "pig-env", config.envScript, process.execPath, DUMP_ENVIRONMENT],
+    ["-c", '. "$1" && exec "$2" -e "$3" >&3', "pig-env", config.envScript, process.execPath, DUMP_ENVIRONMENT],
     {
       env: process.env,
       encoding: "utf8",

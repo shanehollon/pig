@@ -1,3 +1,4 @@
+import type { VM } from "@earendil-works/gondolin";
 import { spawnSync } from "node:child_process";
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/;
@@ -19,4 +20,19 @@ export function hostPiVersion(environment: NodeJS.ProcessEnv = process.env): str
     throw new Error(`Could not read host Pi version: ${result.error?.message ?? result.stderr.trim()}`);
   }
   return validatePiVersion(result.stdout.trim());
+}
+
+export function detectHostPiVersion(): string | undefined {
+  try {
+    return hostPiVersion();
+  } catch (error) {
+    console.error(`[pig] Skipping host Pi version detection: ${error instanceof Error ? error.message : error}`);
+    return undefined;
+  }
+}
+
+export async function imagePiVersion(vm: Pick<VM, "exec">): Promise<string> {
+  const result = await vm.exec(["/usr/local/bin/pi", "--version"]);
+  if (!result.ok) throw new Error(`Could not read VM Pi version: ${result.stderr.trim()}`);
+  return result.stdout.trim();
 }

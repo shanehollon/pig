@@ -1,5 +1,5 @@
 {
-  "name": "@shanehollon/pig",
+  "name": "@npmshane/pig",
   "version": "0.1.0",
   "description": "Run Pi in a reproducible Gondolin/QEMU VM",
   "type": "module",
@@ -9,6 +9,7 @@
   "files": [
     "bin/pig.js",
     "dist/*.js",
+    "images/pig-logo.png",
     "images/jvm/Dockerfile",
     "images/jvm/gondolin.json",
     "README.md",
