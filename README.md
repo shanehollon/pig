@@ -7,9 +7,15 @@ The default image is aimed at Java and Kotlin development. It contains JDK 17,
 JDK 25, Node.js 24, Pi, and common build tools.
 
 > [!IMPORTANT]
-> Pig starts with your existing Pi login, settings, extensions, packages, and
+> Pig starts with your existing Pi settings, extensions, packages, and
 > global skills. Your normal Pi environment is available without
 > baking it into the image. See [Pi configuration](#pi-configuration).
+>
+> Pig reuses your Pi login by default, so code running in the VM can read
+> provider credentials saved in `auth.json`. This matters most when you run
+> unfamiliar code, including a project’s build scripts or dependencies. If you
+> want tighter isolation and use an API key, add `auth.json` to `piExcludedPaths`
+> and use Pig’s `secrets` configuration to keep the key on the host.
 
 ## First-time setup
 
