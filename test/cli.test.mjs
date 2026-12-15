@@ -79,3 +79,16 @@ test("invalid Pi versions and updates without known sources fail before building
   assert.equal(update.status, 1);
   assert.match(update.stderr, /Image build sources are unavailable/);
 });
+
+test("PIG_HOME expands a leading tilde and ignores an empty value", () => {
+  for (const [value, expected] of [["~/custom-pig", "custom-pig"], ["", ".pig"]]) {
+    let home;
+    const result = runPig(["status"], (directory, env) => {
+      home = directory;
+      env.HOME = directory;
+      env.PIG_HOME = value;
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).home, path.join(home, expected));
+  }
+});

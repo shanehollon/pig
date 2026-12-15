@@ -34,7 +34,8 @@ RUN apt-get update \
     && ln -s /opt/java/openjdk /usr/lib/jvm/temurin-17-jdk \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd
 
-ARG PI_VERSION=0.85.1
+# Fallback for hosts without Pi. Pig passes the host version when there is one.
+ARG PI_VERSION=latest
 RUN npm install --global "@earendil-works/pi-coding-agent@${PI_VERSION}" \
     && mkdir -p "${PI_CODING_AGENT_DIR}" \
     && chmod -R a+rX /opt/pig

@@ -22,7 +22,8 @@ export interface MountConfig {
 }
 
 export interface PigConfigFile {
-  trustedProjects?: string[];
+  /** Project directory to the SHA-256 of its approved .pig.json. */
+  trustedProjects?: Record<string, string>;
   image?: string;
   memory?: string;
   cpus?: number;

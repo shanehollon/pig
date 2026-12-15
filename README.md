@@ -143,6 +143,10 @@ directory. Guest edits and refreshed credentials persist for that workspace.
 When you change or remove a source file on the host, the next
 launch picks up that change. Guest code can read the credentials in its profile.
 
+Top-level files and directories that are symbolic links to somewhere outside
+`~/.pi/agent`, as some dotfiles setups create, are not shared with the VM. Pig
+names them at launch; replace a link with the real file or directory to share it.
+
 Host Pi directories, including installed extensions and packages, are mounted
 read-only, so host updates are visible on the next run. Install shared extensions
 with Pi on the host. Global skills under `~/.agents/skills` are also read-only.
@@ -166,7 +170,9 @@ pig image build --pi-version 0.99.2  # select an exact npm version
 ```
 
 Image builds default to the host Pi version when installed, otherwise the
-Dockerfile's default. When a Pi version is explicitly requested, Pig boots the
+Dockerfile's default, which is the latest release for the bundled image. Docker
+may reuse a cached older release in that case; pass `--pi-version` to select a
+newer one. When a Pi version is explicitly requested, Pig boots the
 candidate and checks its version before moving the image tag. Startup rebuilds
 reuse the original Dockerfile, context, and image reference. For imported
 images or unavailable source files, Pig prints
@@ -198,12 +204,24 @@ For a local image directory, use an absolute path or an explicit relative path
 such as `./image`, resolved from the configuration file that declares it.
 A project needs trust to select a local directory, mount host paths, declare
 secrets, change `piConfigDir`, or expand HTTP access (including
-`network.allowAll`). To grant trust, list the directory containing its
-`.pig.json` in `~/.pig/config.json`.
+`network.allowAll`). Trust applies to the exact contents of a `.pig.json`, because
+code in the VM can edit that file. When trust is needed, Pig stops and prints the
+entry to add to `~/.pig/config.json`: the project directory and the SHA-256 of its
+`.pig.json`. Review the file before adding it. Any later edit to the file needs a
+new hash.
 
 ```json
-{ "trustedProjects": ["~/projects/my-app"] }
+{
+  "trustedProjects": {
+    "~/projects/my-app": "<sha256 of ~/projects/my-app/.pig.json>"
+  }
+}
 ```
+
+Pig refuses to start when the VM could write to `~/.pig`, your user configuration,
+or your `envScript`, so run it from a project directory and not from your home
+directory. It also refuses host paths that pass through a link in the workspace or
+another writable mount and lead outside it.
 
 The built-in allowlist covers Anthropic, OpenAI, and Google Gemini APIs, Pi,
 npm, GitHub, and common Gradle and Maven registries (run `pig status` to inspect

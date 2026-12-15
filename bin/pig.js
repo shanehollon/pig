@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 
-import os from "node:os";
 import path from "node:path";
+import { pigHome as resolvePigHome } from "../dist/paths.js";
 
-const pigHome = path.resolve(
-  process.env.PIG_HOME ?? path.join(os.homedir(), ".pig"),
-);
+const pigHome = resolvePigHome();
 
 process.env.PIG_HOME = pigHome;
 process.env.GONDOLIN_IMAGE_STORE ??= path.join(pigHome, "images");

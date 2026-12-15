@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,10 @@ import { projectId, resolvePaths } from "../dist/paths.js";
 
 function temporaryDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pig-test-"));
+}
+
+function sha256(contents) {
+  return createHash("sha256").update(contents).digest("hex");
 }
 
 test("all state paths are rooted beneath PIG_HOME", () => {
@@ -67,8 +72,14 @@ test("user and trusted project configuration merge with network defaults", () =>
   const project = path.join(root, "project");
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(project, { recursive: true });
+  const projectConfig = JSON.stringify({
+    cpus: 3,
+    network: { allowedHosts: ["project.example"] },
+    piExcludedPaths: ["extensions/host-only"],
+  });
+  fs.writeFileSync(path.join(project, ".pig.json"), projectConfig);
   fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({
-    trustedProjects: [project],
+    trustedProjects: { [project]: sha256(projectConfig) },
     memory: "2G",
     network: {
       allowedHosts: ["user.example"],
@@ -80,11 +91,6 @@ test("user and trusted project configuration merge with network defaults", () =>
         "postgres.pig.internal:5432": "127.0.0.1:5432",
       },
     },
-  }));
-  fs.writeFileSync(path.join(project, ".pig.json"), JSON.stringify({
-    cpus: 3,
-    network: { allowedHosts: ["project.example"] },
-    piExcludedPaths: ["extensions/host-only"],
   }));
   const previous = process.env.PIG_HOME;
   process.env.PIG_HOME = state;
@@ -101,6 +107,43 @@ test("user and trusted project configuration merge with network defaults", () =>
       "postgres.pig.internal:5432": "127.0.0.1:5432",
     });
     assert.deepEqual(config.piExcludedPaths, ["extensions/gondolin", "extensions/host-only"]);
+  } finally {
+    if (previous === undefined) delete process.env.PIG_HOME;
+    else process.env.PIG_HOME = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("trust covers only the approved contents of a project configuration", () => {
+  const root = fs.realpathSync(temporaryDirectory());
+  const state = path.join(root, "state");
+  const project = path.join(root, "project");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  const write = (config) => {
+    const contents = JSON.stringify(config);
+    fs.writeFileSync(path.join(project, ".pig.json"), contents);
+    return sha256(contents);
+  };
+  const trust = (trustedProjects) =>
+    fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ trustedProjects }));
+  const previous = process.env.PIG_HOME;
+  process.env.PIG_HOME = state;
+  try {
+    trust({ [project]: write({ network: { allowedHosts: ["project.example"] } }) });
+    assert.equal(loadConfig(project).network.allowedHosts.includes("project.example"), true);
+
+    const changed = write({ mounts: [{ host: "~", guest: "/host" }] });
+    assert.throws(() => loadConfig(project), (error) =>
+      /changed since you trusted it/.test(error.message)
+      && error.message.includes(JSON.stringify({ trustedProjects: { [project]: changed } })));
+
+    // A bare directory list does not say which contents were approved.
+    trust([project]);
+    assert.throws(() => loadConfig(project), /requires trust/);
+
+    trust({ [project]: changed });
+    assert.equal(loadConfig(project).mounts.length, 1);
   } finally {
     if (previous === undefined) delete process.env.PIG_HOME;
     else process.env.PIG_HOME = previous;

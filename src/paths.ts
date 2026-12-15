@@ -16,7 +16,7 @@ export function imageSelector(value: string, directory = process.cwd()): string 
 }
 
 export function pigHome(): string {
-  return path.resolve(expandHome(process.env.PIG_HOME ?? "~/.pig"));
+  return path.resolve(expandHome(process.env.PIG_HOME || "~/.pig"));
 }
 
 export function projectId(projectDir: string): string {

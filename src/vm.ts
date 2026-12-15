@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/gondolin";
 import { loadHostEnvironment } from "./environment.js";
 import { buildJvmImage, resolvePigImage } from "./image.js";
+import { assertIsolated } from "./isolation.js";
 import { piAgentMounts } from "./pi-agent.js";
 import { expandHome } from "./paths.js";
 import { requestPiRebuild } from "./pi.js";
@@ -169,6 +170,7 @@ async function withVm<T>(
   action: (vm: VM) => Promise<T>,
   checkPiVersion = false,
 ): Promise<T> {
+  assertIsolated(config, paths);
   const reference = overrides.image ?? config.image;
   const image = resolvePigImage(reference);
   if (!image) throw new Error(`Image ${reference} is not built for this machine. Run: pig image build`);

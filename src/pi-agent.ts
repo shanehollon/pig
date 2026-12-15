@@ -33,6 +33,7 @@ export function piAgentMounts(config: PigConfig, paths: PigPaths): Record<string
   const mounts: Record<string, VirtualProvider> = {
     [GUEST_AGENT]: new ShadowProvider(rootOwnedProvider(new RealFSProvider(agent)), { shouldShadow: excluded }),
   };
+  const skipped: string[] = [];
   const entries = fs.existsSync(config.piConfigDir) ? fs.readdirSync(config.piConfigDir, { withFileTypes: true }) : [];
   for (const entry of entries) {
     const name = entry.name;
@@ -47,7 +48,10 @@ export function piAgentMounts(config: PigConfig, paths: PigPaths): Record<string
     } else if (entry.isSymbolicLink()) {
       const target = path.resolve(config.piConfigDir, fs.readlinkSync(source));
       const relative = path.relative(config.piConfigDir, target);
-      if (!relative || relative === ".." || relative.startsWith("../")) continue;
+      if (!relative || relative === ".." || relative.startsWith("../")) {
+        if (!excluded({ op: "stat", path: "/" + name })) skipped.push(name);
+        continue;
+      }
       current[name] = `link:${relative}`;
       if (previous[name] !== current[name]) {
         replaceFile(profile, path.join(agent, name), (file) => fs.symlinkSync(relative, file));
@@ -61,6 +65,9 @@ export function piAgentMounts(config: PigConfig, paths: PigPaths): Record<string
         replaceFile(profile, path.join(agent, name), (file) => fs.writeFileSync(file, contents, { mode: 0o600, flag: "wx" }));
       }
     }
+  }
+  if (skipped.length > 0) {
+    process.stderr.write(`[pig] Not shared with the VM because they link outside ${config.piConfigDir}: ${skipped.join(", ")}. Add them to piExcludedPaths to hide this message.\n`);
   }
   for (const name of Object.keys(previous)) {
     if (!(name in current)) fs.rmSync(path.join(agent, name), { force: true });

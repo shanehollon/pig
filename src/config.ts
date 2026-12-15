@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,8 +35,11 @@ export const DEFAULT_ALLOWED_HOSTS = [
 const DEFAULT_SECRETS: Record<string, SecretConfig> = {};
 
 function readConfigFile(filePath: string): PigConfigFile | undefined {
-  if (!fs.existsSync(filePath)) return undefined;
-  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  return fs.existsSync(filePath) ? parseConfig(fs.readFileSync(filePath), filePath) : undefined;
+}
+
+function parseConfig(contents: Buffer, filePath: string): PigConfigFile {
+  const raw: unknown = JSON.parse(contents.toString("utf8"));
   if (raw === null || Array.isArray(raw) || typeof raw !== "object") {
     throw new Error(`Configuration must be a JSON object: ${filePath}`);
   }
@@ -145,7 +149,9 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
   const userConfig = readConfigFile(userConfigPath);
   config = applyConfig(config, userConfig, userConfigPath);
   if (projectConfigPath) {
-    const projectConfig = readConfigFile(projectConfigPath);
+    // Hash the same bytes that are parsed, so the file cannot change in between.
+    const contents = fs.readFileSync(projectConfigPath);
+    const projectConfig = parseConfig(contents, projectConfigPath);
     if (projectConfig?.trustedProjects !== undefined) {
       throw new Error(`trustedProjects may only be set in the user configuration: ${userConfigPath}`);
     }
@@ -166,12 +172,16 @@ export function loadConfig(projectDir = process.cwd()): PigConfig {
       || expandsNetwork(config.network, projectConfig?.network);
     if (requiresTrust) {
       const directory = fs.realpathSync(path.dirname(projectConfigPath));
-      const trusted = userConfig?.trustedProjects?.some((entry) => {
+      const digest = createHash("sha256").update(contents).digest("hex");
+      const approved = Object.entries(userConfig?.trustedProjects ?? {}).filter(([entry]) => {
         const trustedPath = resolveConfigPath(entry, userConfigPath);
         return fs.existsSync(trustedPath) && fs.realpathSync(trustedPath) === directory;
       });
-      if (!trusted) {
-        throw new Error(`Project mounts, secrets, piConfigDir, local images, and expanded HTTP access require trust. Add ${JSON.stringify(directory)} to trustedProjects in ${userConfigPath}.`);
+      if (!approved.some(([, value]) => value === digest)) {
+        const reason = approved.length > 0
+          ? "has changed since you trusted it"
+          : "requires trust for its mounts, secrets, piConfigDir, local image, or expanded HTTP access";
+        throw new Error(`${projectConfigPath} ${reason}. Review the file, then set this entry in ${userConfigPath}: ${JSON.stringify({ trustedProjects: { [directory]: digest } })}`);
       }
     }
     config = merged;
