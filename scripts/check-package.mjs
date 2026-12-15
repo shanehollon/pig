@@ -8,11 +8,16 @@ const root = path.resolve(import.meta.dirname, "..");
 const metadata = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pig-package-check-")));
 
+const npmEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !/^npm_config_dry_run$/i.test(key)),
+);
+
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: root,
     encoding: "utf8",
     timeout: 120_000,
+    env: command === "npm" ? npmEnv : process.env,
     ...options,
   });
   assert.equal(result.error, undefined, result.error?.message);
@@ -29,14 +34,14 @@ try {
   const files = new Set(packed.files.map((file) => file.path));
   for (const required of [
     "package.json", "bin/pig.js", "dist/cli.js", "dist/image.js",
-    "images/pig-logo.png", "images/jvm/Dockerfile", "images/jvm/gondolin.json", "README.md", "LICENSE",
+    "images/jvm/Dockerfile", "images/jvm/gondolin.json", "README.md", "LICENSE",
   ]) {
     assert.ok(files.has(required), `Missing package file: ${required}`);
   }
   for (const file of files) {
     assert.match(
       file,
-      /^(?:package\.json|bin\/pig\.js|dist\/[^/]+\.js|images\/pig-logo\.png|images\/jvm\/(?:Dockerfile|gondolin\.json)|README\.md|LICENSE)$/,
+      /^(?:package\.json|bin\/pig\.js|dist\/[^/]+\.js|images\/jvm\/(?:Dockerfile|gondolin\.json)|README\.md|LICENSE)$/,
       `Unexpected package file: ${file}`,
     );
   }

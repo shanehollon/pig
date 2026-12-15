@@ -1,15 +1,15 @@
-# <img src="images/pig-logo.png" width="64" height="64" align="absmiddle" alt="Pig wearing a crooked elven crown"> pig
+# <img src="https://raw.githubusercontent.com/shanehollon/pig/main/images/pig-logo.png" width="64" height="64" align="absmiddle" alt="Pig wearing a crooked elven crown"> pig
 
-`pig` runs Pi inside a local Linux microVM using Gondolin and QEMU. The current
+`pig` runs [Pi](https://pi.dev) inside a local Linux microVM using
+[Gondolin](https://github.com/earendil-works/gondolin) and QEMU. The current
 project is mounted read-write at `/workspace`; the rest of the guest is isolated.
 
 The default image is aimed at Java and Kotlin development. It contains JDK 17,
 JDK 25, Node.js 24, Pi, and common build tools.
 
-> [!IMPORTANT]
-> Pig starts with your existing Pi settings, extensions, packages, and
-> global skills. Your normal Pi environment is available without
-> baking it into the image. See [Pi configuration](#pi-configuration).
+> **Important:** Pig starts with your existing Pi settings, extensions, packages,
+> and global skills. Your normal Pi environment is available without baking it
+> into the image. See [Pi configuration](#pi-configuration).
 >
 > Pig reuses your Pi login by default, so code running in the VM can read
 > provider credentials saved in `auth.json`. This matters most when you run
@@ -205,9 +205,11 @@ secrets, change `piConfigDir`, or expand HTTP access (including
 { "trustedProjects": ["~/projects/my-app"] }
 ```
 
-To allow an additional HTTP destination across projects, add it to
-`network.allowedHosts` in your user configuration. Trusted projects can add
-destinations for their own runs.
+The built-in allowlist covers Anthropic, OpenAI, and Google Gemini APIs, Pi,
+npm, GitHub, and common Gradle and Maven registries (run `pig status` to inspect
+the active list). To allow an additional HTTP destination across projects, add
+it to `network.allowedHosts` in your user configuration. Trusted projects can
+add destinations for their own runs.
 
 Example `.pig.json` for a trusted project:
 

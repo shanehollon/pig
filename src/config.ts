@@ -12,9 +12,11 @@ import type {
 } from "./types.js";
 
 export const DEFAULT_ALLOWED_HOSTS = [
+  "api.anthropic.com",
   "api.openai.com",
   "auth.openai.com",
   "chatgpt.com",
+  "generativelanguage.googleapis.com",
   "pi.dev",
   "registry.npmjs.org",
   "github.com",

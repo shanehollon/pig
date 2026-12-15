@@ -33,12 +33,14 @@ export function doctor(config: PigConfig, paths: PigPaths): number {
   const mke2fs = mke2fsCandidates.find((candidate) => candidate.includes("/") ? fs.existsSync(candidate) : commandExists(candidate));
   const docker = capture("docker", ["version", "--format", "{{.Server.Version}}"]).status === 0;
   const image = resolvePigImage(config.image);
+  const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split(".").map(Number);
+  const nodeOk = nodeMajor > 23 || (nodeMajor === 23 && nodeMinor >= 6);
   const checks: Check[] = [
     commandCheck("QEMU", qemu),
     commandCheck("qemu-img", "qemu-img"),
     commandCheck("cpio", "cpio", false),
     commandCheck("lz4", "lz4", false),
-    { label: "Node.js", ok: Number(process.versions.node.split(".")[0]) >= 23, detail: process.version, required: true },
+    { label: "Node.js", ok: nodeOk, detail: process.version, required: true },
     { label: "Docker", ok: docker, detail: docker ? "daemon reachable" : "daemon unavailable (needed to build images)", required: false },
     { label: "e2fsprogs", ok: Boolean(mke2fs), detail: mke2fs ?? "mke2fs not found (needed to build images)", required: false },
     { label: "Pi config", ok: fs.existsSync(config.piConfigDir), detail: config.piConfigDir, required: false },

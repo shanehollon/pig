@@ -9,14 +9,13 @@
   "files": [
     "bin/pig.js",
     "dist/*.js",
-    "images/pig-logo.png",
     "images/jvm/Dockerfile",
     "images/jvm/gondolin.json",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "check": "tsc --noEmit && npm test",
     "check:package": "node scripts/check-package.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
@@ -26,6 +25,8 @@
   "engines": {
     "node": ">=23.6.0"
   },
+  "os": ["darwin", "linux"],
+  "cpu": ["arm64", "x64"],
   "dependencies": {
     "@earendil-works/gondolin": "0.14.0"
   },
@@ -34,6 +35,11 @@
     "typescript": "^5.9.0"
   },
   "license": "MIT",
+  "author": "Shane Hollon",
+  "homepage": "https://github.com/shanehollon/pig#readme",
+  "bugs": {
+    "url": "https://github.com/shanehollon/pig/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shanehollon/pig.git"
